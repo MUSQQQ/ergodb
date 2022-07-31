@@ -1,0 +1,5 @@
+# github.com/caarlos0/env v3.5.0+incompatible
+## explicit
+github.com/caarlos0/env
+# github.com/stretchr/testify v1.8.0
+## explicit; go 1.13
