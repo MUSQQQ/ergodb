@@ -14,11 +14,11 @@ COPY --from=builder /go/bin/ergo .
 RUN apk add --no-cache bash
 RUN apk add gcompat
 
-RUN adduser -D user
+#RUN adduser -D user
 
 USER root 
 RUN chmod +x .
 
-USER user
+#USER user
 
 CMD ["/root/ergo"]
