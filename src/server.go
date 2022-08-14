@@ -1,8 +1,7 @@
-package server
+package src
 
 import (
 	"ergodb/cmd/ergo/config"
-	"ergodb/src/api"
 	"fmt"
 	"log"
 	"net"
@@ -10,10 +9,10 @@ import (
 
 type Server struct {
 	config *config.Config
-	api    *api.API
+	api    *API
 }
 
-func NewServer(config *config.Config, api *api.API) *Server {
+func NewServer(config *config.Config, api *API) *Server {
 	return &Server{
 		config: config,
 		api:    api,

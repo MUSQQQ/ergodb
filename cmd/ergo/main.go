@@ -2,9 +2,7 @@ package main
 
 import (
 	"ergodb/cmd/ergo/config"
-	"ergodb/src/api"
-	"ergodb/src/engine"
-	"ergodb/src/server"
+	"ergodb/src"
 	"fmt"
 	"log"
 	"os"
@@ -14,7 +12,7 @@ func main() {
 
 	config := config.Parse()
 
-	mainDB, err := engine.InitialSubDB()
+	mainDB, err := src.LoadDB()
 	if err != nil {
 		log.Panic(err)
 	}
@@ -23,8 +21,8 @@ func main() {
 		log.Println(err)
 	}
 	fmt.Println(path)
-	api := api.NewAPI(config, mainDB)
-	server := server.NewServer(config, api)
+	api := src.NewAPI(config, mainDB)
+	server := src.NewServer(config, api)
 
 	server.Run()
 
