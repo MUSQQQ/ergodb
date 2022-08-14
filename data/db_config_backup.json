@@ -1,0 +1,22 @@
+{
+  "name": "ergodb",
+  "concurrent_connections_limit": 3,
+  "connection_timeout": 30,
+  "users": {
+    "admin": {
+      "login": "admin",
+      "password": "$2a$14$UxRJLkTjdHXDaj5m7ZOtS.x/ImXWstnoPmRVwAzTGPuSYsZirylBC",
+      "permission_level": 2
+    },
+    "dev": {
+      "login": "dev",
+      "password": "$2a$14$NyojfZrhxrtuV6xyodn9OOtMjdr6tP6C7iw.uJUXkD78GOtIwhPZG",
+      "permission_level": 1
+      },
+    "guest": {
+      "login": "guest",
+      "password": "$2a$14$6OEE0FyX.Di1vGmsHrcKF.0k3U1WCaOESW/RY.tl3/3GsxsF3BHhu",
+      "permission_level": 0
+    }
+  }
+}

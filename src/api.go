@@ -1,9 +1,8 @@
-package api
+package src
 
 import (
 	"bufio"
 	"ergodb/cmd/ergo/config"
-	"ergodb/src/engine"
 	"fmt"
 	"io"
 	"log"
@@ -15,16 +14,16 @@ type ergoAPI interface {
 	SessionHandler(con net.Conn)
 }
 
-func NewAPI(config *config.Config, db *engine.SubDB) *API {
+func NewAPI(config *config.Config, db *DB) *API {
 	return &API{
-		config:    config,
-		mainSubDB: db,
+		config: config,
+		db:     db,
 	}
 }
 
 type API struct {
-	config    *config.Config
-	mainSubDB *engine.SubDB
+	config *config.Config
+	db     *DB
 }
 
 func (api *API) SessionHandler(con net.Conn) {
@@ -32,7 +31,12 @@ func (api *API) SessionHandler(con net.Conn) {
 
 	clientReader := bufio.NewReader(con)
 
-	session := NewSession(api.mainSubDB)
+	session := NewSession(api.db)
+
+	if _, err := con.Write([]byte(">>")); err != nil {
+		log.Printf("initial write error")
+		return
+	}
 
 	for {
 		clientRequest, err := clientReader.ReadString('\n')
@@ -54,6 +58,10 @@ func (api *API) SessionHandler(con net.Conn) {
 			}
 		case io.EOF:
 			log.Println("client closed the connection by terminating the process")
+			err = session.EndConnection()
+			if err != nil {
+				log.Printf("EndConnection error: %v\n", err)
+			}
 			return
 		default:
 			log.Printf("error: %v\n", err)
