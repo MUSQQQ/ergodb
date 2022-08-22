@@ -65,6 +65,10 @@ func (api *API) SessionHandler(con net.Conn) {
 			return
 		default:
 			log.Printf("error: %v\n", err)
+			err = session.EndConnection()
+			if err != nil {
+				log.Printf("EndConnection error: %v\n", err)
+			}
 			return
 		}
 	}
