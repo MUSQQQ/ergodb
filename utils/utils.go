@@ -1,1 +1,36 @@
 package utils
+
+import (
+	"errors"
+	"reflect"
+	"strconv"
+)
+
+func GetArraysIntersection(a, b []int) []int {
+	hashTable := make(map[int]bool, 0)
+	for _, elem := range a {
+		hashTable[elem] = true
+	}
+
+	result := make([]int, 0)
+	for _, elem := range b {
+		if _, exists := hashTable[elem]; exists {
+			result = append(result, elem)
+		}
+	}
+	return result
+}
+
+func InterfaceToString(val interface{}) (string, error) {
+	valType := reflect.TypeOf(val)
+	switch valType.Kind() {
+	case reflect.Float64:
+		return strconv.FormatFloat(val.(float64), 'f', 0, 64), nil
+	case reflect.String:
+		return val.(string), nil
+	case reflect.Bool:
+		return strconv.FormatBool(val.(bool)), nil
+	default:
+		return "", errors.New("cannot perform search with given value type")
+	}
+}

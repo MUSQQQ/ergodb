@@ -31,10 +31,16 @@ var commandMap = map[string]map[string]func(*Session, CommandData) (string, erro
 		"user": (*Session).Login,
 	},
 	"create": {
-		"user": (*Session).CreateUser,
+		"user":  (*Session).CreateUser,
+		"group": (*Session).CreateGroup,
 	},
 	"get": {
-		"users": (*Session).GetUsers,
+		"users":  (*Session).GetUsers,
+		"groups": (*Session).GetGroups,
+		"entry":  (*Session).GetEntry,
+	},
+	"insert": {
+		"entry": (*Session).InsertEntry,
 	},
 }
 
@@ -227,4 +233,94 @@ func (s *Session) GetUsers(data CommandData) (string, error) {
 func (s *Session) EndConnection() error {
 	s.User.LoggedIn = false
 	return nil
+}
+
+func (s *Session) CreateGroup(data CommandData) (string, error) {
+	if s.User.PermissionLevel < MedUserPermission {
+		return "you do not have permissions to perform that operation", nil
+	}
+
+	groupData := &Group{}
+
+	err := json.Unmarshal([]byte(data.JsonData), groupData)
+	if err != nil {
+		return "", err
+	}
+	err = s.MainDB.CreateGroup(groupData)
+	if err != nil {
+		return "", err
+	}
+	s.MainDB.Groups[groupData.Name] = groupData
+	return "group created", nil
+
+}
+
+func (s *Session) GetGroups(data CommandData) (string, error) {
+	groups, err := json.Marshal(s.MainDB.Groups)
+	if err != nil {
+		return "", err
+	}
+
+	var result bytes.Buffer
+	json.Indent(&result, groups, "", "\t")
+	return result.String(), nil
+}
+
+func (s *Session) InsertEntry(data CommandData) (string, error) {
+	entry := make(map[string]interface{})
+	err := json.Unmarshal([]byte(data.JsonData), &entry)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := entry["group"]; !exists {
+		return "group is not specified", nil
+	}
+	err = s.MainDB.Groups[entry["group"].(string)].InsertEntry(entry["entries"].(map[string]interface{}))
+	if err != nil {
+		return "", err
+	}
+	return "entry added", nil
+}
+
+func (s *Session) GetEntry(data CommandData) (string, error) {
+	entry := make(map[string]interface{})
+	err := json.Unmarshal([]byte(data.JsonData), &entry)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := entry["group"]; !exists {
+		return "group is not specified", nil
+	}
+	entryByteArray, err := s.MainDB.Groups[entry["group"].(string)].ReadEntries(entry["filters"].(map[string]interface{}))
+	if err != nil {
+		return "", err
+	}
+
+	var result bytes.Buffer
+	err = result.WriteByte(byte('['))
+	if err != nil {
+		return "", err
+	}
+	for i := 0; i < len(entryByteArray); i++ {
+		err = json.Indent(&result, entryByteArray[i], "", "\t")
+		if err != nil {
+			return "", err
+		}
+		if i != len(entryByteArray)-1 {
+			err = result.WriteByte(byte(','))
+			if err != nil {
+				return "", err
+			}
+			err = result.WriteByte(byte('\n'))
+			if err != nil {
+				return "", err
+			}
+		}
+	}
+	err = result.WriteByte(byte(']'))
+	if err != nil {
+		return "", err
+	}
+
+	return result.String(), nil
 }
