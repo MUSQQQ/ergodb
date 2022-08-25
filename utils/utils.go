@@ -34,3 +34,16 @@ func InterfaceToString(val interface{}) (string, error) {
 		return "", errors.New("cannot perform search with given value type")
 	}
 }
+
+func FilterMap(entry, filters map[string]interface{}) bool {
+	for k, v := range filters {
+		value, exists := entry[k]
+		if !exists {
+			return false
+		}
+		if value != v {
+			return false
+		}
+	}
+	return true
+}
