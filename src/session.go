@@ -40,7 +40,8 @@ var commandMap = map[string]map[string]func(*Session, CommandData) (string, erro
 		"entry":  (*Session).GetEntry,
 	},
 	"insert": {
-		"entry": (*Session).InsertEntry,
+		"entry":   (*Session).InsertEntry,
+		"entries": (*Session).InsertEntries,
 	},
 }
 
@@ -275,11 +276,45 @@ func (s *Session) InsertEntry(data CommandData) (string, error) {
 	if _, exists := entry["group"]; !exists {
 		return "group is not specified", nil
 	}
-	err = s.MainDB.Groups[entry["group"].(string)].InsertEntry(entry["entries"].(map[string]interface{}))
+	err = s.MainDB.Groups[entry["group"].(string)].InsertEntry(entry["entry"].(map[string]interface{}))
 	if err != nil {
 		return "", err
 	}
 	return "entry added", nil
+}
+
+func (s *Session) InsertEntries(data CommandData) (string, error) {
+	entry := make(map[string]interface{})
+	err := json.Unmarshal([]byte(data.JsonData), &entry)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := entry["group"]; !exists {
+		return "group is not specified", nil
+	}
+	var additionalMessage string
+	var schemaFailHappened bool
+	var indexFailHappened bool
+	for _, each := range entry["entries"].([]interface{}) {
+		err = s.MainDB.Groups[entry["group"].(string)].InsertEntry(each.(map[string]interface{}))
+		if err != nil {
+			switch err {
+			case schemaCheckFailedError:
+				if !schemaFailHappened {
+					additionalMessage += " one or more entries failed schema check"
+					schemaFailHappened = true
+				}
+			case indexUpdateFailedError:
+				if !indexFailHappened {
+					additionalMessage += " failed to update indexes, consider triggering it manually"
+					indexFailHappened = true
+				}
+			default:
+				return "", err
+			}
+		}
+	}
+	return "entries added" + additionalMessage, nil
 }
 
 func (s *Session) GetEntry(data CommandData) (string, error) {
