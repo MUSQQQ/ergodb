@@ -312,7 +312,9 @@ func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 			notIndexedFields[k] = v
 		}
 	}
-	fmt.Println(finalIndexedList)
+	if len(finalIndexedList) == 0 {
+		return g.ReadByBatches(filters)
+	}
 
 	entries := make([][]byte, 0)
 
@@ -321,13 +323,23 @@ func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		fmt.Println(start)
-		fmt.Println(end)
 		entry, err := g.GetEntry(start, end)
 		if err != nil {
 			return nil, err
 		}
-		entries = append(entries, entry)
+		if len(notIndexedFields) > 0 {
+			entryMap := make(map[string]interface{})
+			err = json.Unmarshal(entry, &entryMap)
+			if err != nil {
+				return nil, err
+			}
+
+			if utils.FilterMap(entryMap, notIndexedFields) {
+				entries = append(entries, entry)
+			}
+		} else {
+			entries = append(entries, entry)
+		}
 	}
 
 	return entries, nil
@@ -450,4 +462,38 @@ func (g *Group) checkSchemaCorrectness(entry map[string]interface{}) bool {
 		}
 	}
 	return true
+}
+
+func (g *Group) ReadByBatches(filters map[string]interface{}) ([][]byte, error) {
+	loopCounter := 0
+	resultEntries := make([][]byte, 0)
+	for {
+		for i := 1; i < int(g.EntriesBounds.EntriesCount) && i < (loopCounter+1)*100+1; i++ {
+			entryStart, entryEnd, err := g.EntriesBounds.GetEntry(int64(i))
+			if err != nil {
+				return nil, err
+			}
+			entry, err := g.GetEntry(entryStart, entryEnd)
+			if err != nil {
+				return nil, err
+			}
+			if filters == nil {
+				resultEntries = append(resultEntries, entry)
+			} else {
+				entryMap := make(map[string]interface{})
+				err = json.Unmarshal(entry, &entryMap)
+				if err != nil {
+					return nil, err
+				}
+				if utils.FilterMap(entryMap, filters) {
+					resultEntries = append(resultEntries, entry)
+				}
+			}
+		}
+		loopCounter++
+		if (loopCounter)*100 > int(g.EntriesBounds.EntriesCount) {
+			break
+		}
+	}
+	return resultEntries, nil
 }

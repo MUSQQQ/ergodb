@@ -35,9 +35,9 @@ var commandMap = map[string]map[string]func(*Session, CommandData) (string, erro
 		"group": (*Session).CreateGroup,
 	},
 	"get": {
-		"users":  (*Session).GetUsers,
-		"groups": (*Session).GetGroups,
-		"entry":  (*Session).GetEntry,
+		"users":   (*Session).GetUsers,
+		"groups":  (*Session).GetGroups,
+		"entries": (*Session).GetEntries,
 	},
 	"insert": {
 		"entry":   (*Session).InsertEntry,
@@ -317,7 +317,7 @@ func (s *Session) InsertEntries(data CommandData) (string, error) {
 	return "entries added" + additionalMessage, nil
 }
 
-func (s *Session) GetEntry(data CommandData) (string, error) {
+func (s *Session) GetEntries(data CommandData) (string, error) {
 	entry := make(map[string]interface{})
 	err := json.Unmarshal([]byte(data.JsonData), &entry)
 	if err != nil {
@@ -326,9 +326,18 @@ func (s *Session) GetEntry(data CommandData) (string, error) {
 	if _, exists := entry["group"]; !exists {
 		return "group is not specified", nil
 	}
-	entryByteArray, err := s.MainDB.Groups[entry["group"].(string)].ReadEntries(entry["filters"].(map[string]interface{}))
-	if err != nil {
-		return "", err
+
+	var entryByteArray [][]byte
+	if _, exists := entry["filters"]; !exists {
+		entryByteArray, err = s.MainDB.Groups[entry["group"].(string)].ReadByBatches(nil)
+		if err != nil {
+			return "", err
+		}
+	} else {
+		entryByteArray, err = s.MainDB.Groups[entry["group"].(string)].ReadEntries(entry["filters"].(map[string]interface{}))
+		if err != nil {
+			return "", err
+		}
 	}
 
 	var result bytes.Buffer

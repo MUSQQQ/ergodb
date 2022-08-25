@@ -2,9 +2,7 @@ ARG image
 FROM ${image} as builder
 ENV GO_FLAGS="-mod=vendor"
 WORKDIR /code
-COPY go.mod go.mod
-COPY go.sum go.sum
-RUN go mod download
+
 COPY . .
 RUN make install
 
