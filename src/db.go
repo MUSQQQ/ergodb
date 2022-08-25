@@ -97,6 +97,11 @@ func LoadDB() (*DB, error) {
 		Name:   mainDBName,
 		Path:   filepath.Join("", mainDBName),
 		Config: dbConfig,
+		Groups: make(map[string]*Group),
+	}
+	err = mainDB.LoadGroups()
+	if err != nil {
+		return nil, err
 	}
 	return mainDB, nil
 }
@@ -125,4 +130,25 @@ func NewDefaultDB() (*DB, error) {
 		Path:   filepath.Join("", mainDBName),
 		Config: dbConfig,
 	}, nil
+}
+
+func (db *DB) LoadGroups() error {
+	files, err := os.ReadDir(db.Path)
+	if err != nil {
+		return err
+	}
+
+	for _, file := range files {
+		if file.IsDir() {
+			db.Groups[file.Name()] = &Group{
+				Name: file.Name(),
+				DB:   db,
+			}
+			err = db.Groups[file.Name()].LoadGroup()
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
