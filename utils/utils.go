@@ -22,6 +22,9 @@ func GetArraysIntersection(a, b []int) []int {
 }
 
 func InterfaceToString(val interface{}) (string, error) {
+	if val == nil {
+		return "", nil
+	}
 	valType := reflect.TypeOf(val)
 	switch valType.Kind() {
 	case reflect.Float64:
