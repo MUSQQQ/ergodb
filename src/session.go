@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
@@ -26,6 +27,7 @@ var commandMap = map[string]map[string]func(*Session, CommandData) (string, erro
 		"group": nil,
 		"entry": nil,
 		"user":  (*Session).DeleteUser,
+		"index": (*Session).DeleteIndex,
 	},
 	"login": {
 		"user": (*Session).Login,
@@ -33,6 +35,7 @@ var commandMap = map[string]map[string]func(*Session, CommandData) (string, erro
 	"create": {
 		"user":  (*Session).CreateUser,
 		"group": (*Session).CreateGroup,
+		"index": (*Session).CreateIndex,
 	},
 	"get": {
 		"users":   (*Session).GetUsers,
@@ -284,6 +287,7 @@ func (s *Session) InsertEntry(data CommandData) (string, error) {
 }
 
 func (s *Session) InsertEntries(data CommandData) (string, error) {
+	fmt.Println(data.JsonData)
 	entry := make(map[string]interface{})
 	err := json.Unmarshal([]byte(data.JsonData), &entry)
 	if err != nil {
@@ -367,4 +371,42 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 	}
 
 	return result.String(), nil
+}
+
+func (s *Session) CreateIndex(data CommandData) (string, error) {
+	command := make(map[string]string)
+	err := json.Unmarshal([]byte(data.JsonData), &command)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := command["group"]; !exists {
+		return "group is not specified", nil
+	}
+	if _, exists := command["field"]; !exists {
+		return "field is not specified", nil
+	}
+	err = s.MainDB.Groups[command["group"]].CreateIndex(command["field"])
+	if err != nil {
+		return "", err
+	}
+	return "index created", nil
+}
+
+func (s *Session) DeleteIndex(data CommandData) (string, error) {
+	command := make(map[string]string)
+	err := json.Unmarshal([]byte(data.JsonData), &command)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := command["group"]; !exists {
+		return "group is not specified", nil
+	}
+	if _, exists := command["field"]; !exists {
+		return "field is not specified", nil
+	}
+	err = s.MainDB.Groups[command["group"]].DeleteIndex(command["field"])
+	if err != nil {
+		return "", err
+	}
+	return "index deleted", nil
 }
