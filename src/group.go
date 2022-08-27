@@ -28,12 +28,12 @@ var schemaCheckFailedError error = errors.New("schema check failed")
 var indexUpdateFailedError error = errors.New("index update failed")
 
 type Group struct {
-	Name          string                  `json:"name"`
-	DB            *DB                     `json:"-"`
-	Indexes       []string                `json:"indexes"`
-	EntriesBounds *EntriesBoundsMMap      `json:"-"`
-	RWMap         *mmap.File              `json:"-"` // mmap for main data file
-	Schema        *map[string]interface{} `json:"schema"`
+	Name          string                 `json:"name"`
+	DB            *DB                    `json:"-"`
+	Indexes       []string               `json:"indexes"`
+	EntriesBounds *EntriesBoundsMMap     `json:"-"`
+	RWMap         *mmap.File             `json:"-"` // mmap for main data file
+	Schema        map[string]interface{} `json:"schema"`
 	*sync.RWMutex
 }
 
@@ -131,6 +131,8 @@ func (e *EntriesBoundsMMap) InsertEntry(end int64) error {
 
 	intByteArray := buff.Bytes()
 	e.RWMap.WriteAt(intByteArray, e.EntriesCount*8+9)
+
+	e.EntriesCount++
 	buff = new(bytes.Buffer)
 	err = binary.Write(buff, binary.LittleEndian, uint64(e.EntriesCount))
 	if err != nil {
@@ -140,7 +142,6 @@ func (e *EntriesBoundsMMap) InsertEntry(end int64) error {
 
 	intByteArray = buff.Bytes()
 	e.RWMap.WriteAt(intByteArray, 0)
-	e.EntriesCount++
 	return nil
 }
 
@@ -285,8 +286,7 @@ func (g *Group) LoadGroup() error {
 		return err
 	}
 
-	fmt.Println(schema)
-	g.Schema = &schema
+	g.Schema = schema
 	return nil
 }
 
@@ -440,13 +440,13 @@ func (g *Group) createSchema(entry map[string]interface{}) error {
 		return err
 	}
 
-	g.Schema = &schemaEntry
+	g.Schema = schemaEntry
 	return nil
 }
 
 func (g *Group) checkSchemaCorrectness(entry map[string]interface{}) bool {
 	checkMap := make(map[string]bool)
-	for schemaKey := range *g.Schema {
+	for schemaKey := range g.Schema {
 		checkMap[schemaKey] = false
 	}
 	for entryKey := range entry {
@@ -496,4 +496,84 @@ func (g *Group) ReadByBatches(filters map[string]interface{}) ([][]byte, error) 
 		}
 	}
 	return resultEntries, nil
+}
+
+func (g *Group) CreateIndex(indexField string) error {
+	for _, index := range g.Indexes {
+		if index == indexField {
+			return errors.New("index already exists")
+		}
+	}
+	if _, exists := g.Schema[indexField]; !exists {
+		return errors.New("field does not exist in the schema")
+	}
+
+	//check if field data type can be indexed
+	entryStart, entryEnd, err := g.EntriesBounds.GetEntry(1)
+	if err != nil {
+		return err
+	}
+	firstEntry, err := g.GetEntry(entryStart, entryEnd)
+	if err != nil {
+		return err
+	}
+	entryMap := make(map[string]interface{}, 0)
+	err = json.Unmarshal(firstEntry, &entryMap)
+	if err != nil {
+		return err
+	}
+
+	if _, err := utils.InterfaceToString(entryMap[indexField]); err != nil {
+		return errors.New("field cannot be indexed because of it's type")
+	}
+
+	err = os.Mkdir(filepath.Join(g.DB.Path, g.Name, "indexes", indexField), 0777)
+	if err != nil {
+		return err
+	}
+	g.Indexes = append(g.Indexes, indexField)
+
+	for i := 1; i <= int(g.EntriesBounds.EntriesCount); i++ {
+		entryStart, entryEnd, err := g.EntriesBounds.GetEntry(int64(i))
+		if err != nil {
+			return err
+		}
+		firstEntry, err := g.GetEntry(entryStart, entryEnd)
+		if err != nil {
+			return err
+		}
+		entryMap := make(map[string]interface{}, 0)
+		err = json.Unmarshal(firstEntry, &entryMap)
+		if err != nil {
+			return err
+		}
+		err = g.UpdateIndexes(entryMap, int64(i-1))
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (g *Group) DeleteIndex(indexField string) error {
+	indexI := -1
+	for i, index := range g.Indexes {
+		if index == indexField {
+			indexI = i
+			break
+		}
+	}
+	fmt.Println(g.Indexes)
+	fmt.Println(indexI)
+	fmt.Println(g.Indexes[indexI])
+	if indexI == -1 {
+		return errors.New("index does not exist")
+	}
+	err := os.RemoveAll(filepath.Join(g.DB.Path, g.Name, "indexes", indexField))
+	if err != nil {
+		return err
+	}
+	g.Indexes = append(g.Indexes[:indexI], g.Indexes[indexI+1:]...)
+	return nil
 }
