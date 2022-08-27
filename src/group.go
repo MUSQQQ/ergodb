@@ -101,7 +101,11 @@ func (db *DB) CreateGroup(group *Group) error {
 	}
 
 	intByteArray := buff.Bytes()
-	rwBounds.WriteAt(intByteArray, 0)
+	_, err = rwBounds.WriteAt(intByteArray, 0)
+	if err != nil {
+		log.Print(err)
+		return err
+	}
 
 	group.EntriesBounds = &EntriesBoundsMMap{
 		RWMap:        rwBounds,
@@ -130,7 +134,11 @@ func (e *EntriesBoundsMMap) InsertEntry(end int64) error {
 	}
 
 	intByteArray := buff.Bytes()
-	e.RWMap.WriteAt(intByteArray, e.EntriesCount*8+9)
+	_, err = e.RWMap.WriteAt(intByteArray, e.EntriesCount*8+9)
+	if err != nil {
+		log.Print(err)
+		return err
+	}
 
 	e.EntriesCount++
 	buff = new(bytes.Buffer)
@@ -141,8 +149,8 @@ func (e *EntriesBoundsMMap) InsertEntry(end int64) error {
 	}
 
 	intByteArray = buff.Bytes()
-	e.RWMap.WriteAt(intByteArray, 0)
-	return nil
+	_, err = e.RWMap.WriteAt(intByteArray, 0)
+	return err
 }
 
 func (g *Group) InsertEntry(entry map[string]interface{}) error {
@@ -174,7 +182,10 @@ func (g *Group) InsertEntry(entry map[string]interface{}) error {
 		return err
 	}
 
-	g.EntriesBounds.InsertEntry(lastUsedByte + 1 + int64(entrySize) + EntryLeewaySize)
+	err = g.EntriesBounds.InsertEntry(lastUsedByte + 1 + int64(entrySize) + EntryLeewaySize)
+	if err != nil {
+		return err
+	}
 
 	//if theres and error while updating indexes ergodb can inform user
 	//so they can remove indexes and create them again

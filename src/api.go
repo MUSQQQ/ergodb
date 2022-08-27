@@ -15,6 +15,8 @@ type ergoAPI interface {
 	SessionHandler(con net.Conn)
 }
 
+var _ ergoAPI = (*API)(nil)
+
 func NewAPI(config *config.Config, db *DB) *API {
 	return &API{
 		config: config,

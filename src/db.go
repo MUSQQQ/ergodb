@@ -22,10 +22,10 @@ type DB struct {
 }
 
 type DBConfig struct {
-	Name                       string           `json:name`
-	ConcurrentConnectionsLimit int              `json:concurrent_connections_limit`
-	ConnectionTimeout          int64            `json:connection_timeout`
-	Users                      map[string]*User `json:users`
+	Name                       string           `json:"name"`
+	ConcurrentConnectionsLimit int              `json:"concurrent_connections_limit"`
+	ConnectionTimeout          int64            `json:"connection_timeout"`
+	Users                      map[string]*User `json:"users"`
 	sync.Mutex
 }
 

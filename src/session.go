@@ -48,11 +48,6 @@ var commandMap = map[string]map[string]func(*Session, CommandData) (string, erro
 	},
 }
 
-var (
-	invalidParamsError = errors.New("invalid params")
-	invalidSyntaxError = errors.New("invalid syntax")
-)
-
 func NewSession(mainDB *DB) *Session {
 	return &Session{
 		MainDB:  mainDB,
@@ -64,7 +59,7 @@ func NewSession(mainDB *DB) *Session {
 func (s *Session) RequestHandler(clientRequest string) (string, error) {
 	requestElements := strings.Split(clientRequest, "`")
 	if len(requestElements) < 1 && len(requestElements) > 2 {
-		return "", invalidSyntaxError
+		return "", errors.New("invalid syntax")
 	}
 	if len(requestElements) == 1 {
 		requestElements = append(requestElements, "")
@@ -77,7 +72,7 @@ func (s *Session) RequestHandler(clientRequest string) (string, error) {
 	*/
 	requestCommands := strings.Split(requestElements[0], " ")
 	if len(requestCommands) < 2 {
-		return "", invalidSyntaxError
+		return "", errors.New("invalid syntax")
 	}
 
 	// command check
@@ -230,7 +225,10 @@ func (s *Session) GetUsers(data CommandData) (string, error) {
 		return "", err
 	}
 	var result bytes.Buffer
-	json.Indent(&result, users, "", "\t")
+	err = json.Indent(&result, users, "", "\t")
+	if err != nil {
+		return "", err
+	}
 	return result.String(), nil
 }
 
@@ -266,7 +264,10 @@ func (s *Session) GetGroups(data CommandData) (string, error) {
 	}
 
 	var result bytes.Buffer
-	json.Indent(&result, groups, "", "\t")
+	err = json.Indent(&result, groups, "", "\t")
+	if err != nil {
+		return "", err
+	}
 	return result.String(), nil
 }
 
