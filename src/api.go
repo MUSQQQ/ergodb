@@ -29,10 +29,11 @@ type API struct {
 	db     *DB
 }
 
+//handles all communication between the 'client' and the app
 func (api *API) SessionHandler(con net.Conn) {
 	defer con.Close()
 
-	clientReader := bufio.NewReaderSize(con, 10*1024)
+	clientReader := bufio.NewReaderSize(con, 4*1024)
 
 	session := NewSession(api.db)
 
@@ -120,6 +121,10 @@ func (api *API) SessionHandler(con net.Conn) {
 	}
 }
 
+//just to make it prettier, after repsponse there are added
+//additional '>>' in the newline
+//added into the app and not the client cause the DB can also
+//be used with tools like netcat, telnet, etc...
 func writeResponse(con net.Conn, response string) error {
 
 	if _, err := con.Write([]byte(fmt.Sprintf("%s\n", response))); err != nil {

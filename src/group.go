@@ -27,13 +27,14 @@ const (
 var schemaCheckFailedError error = errors.New("schema check failed")
 var indexUpdateFailedError error = errors.New("index update failed")
 
+//main struct representing single group in db
 type Group struct {
 	Name          string                 `json:"name"`
 	DB            *DB                    `json:"-"`
-	Indexes       []string               `json:"indexes"`
-	EntriesBounds *EntriesBoundsMMap     `json:"-"`
-	RWMap         *mmap.File             `json:"-"` // mmap for main data file
-	Schema        map[string]interface{} `json:"schema"`
+	Indexes       []string               `json:"indexes"` // array of indexed field names
+	EntriesBounds *EntriesBoundsMMap     `json:"-"`       // object for reading from entries_bounds file
+	RWMap         *mmap.File             `json:"-"`       // mmap for main data file
+	Schema        map[string]interface{} `json:"schema"`  // read from the schema file, if it's not empty then the group already has some data in it
 	*sync.RWMutex
 }
 
@@ -45,54 +46,64 @@ type EntriesBoundsMMap struct {
 	EntriesCount int64
 }
 
+//creates group and all neccessary basic files
 func (db *DB) CreateGroup(group *Group) error {
 	_, err := os.Stat(filepath.Join(db.Path, group.Name))
 	if !os.IsNotExist(err) {
 		return errors.New("group already exists")
 	}
 
+	//main group directory
 	err = os.Mkdir(filepath.Join(db.Path, group.Name), 0777)
 	if err != nil {
 		log.Print(err)
 		return err
 	}
 
+	//directory for indexes
 	err = os.Mkdir(filepath.Join(db.Path, group.Name, "indexes"), 0777)
 	if err != nil {
 		log.Print(err)
 		return err
 	}
 
+	//main file for data
 	entriesFile, err := os.OpenFile(filepath.Join(db.Path, group.Name, "entries"), os.O_CREATE|os.O_APPEND|os.O_RDWR, 0777) // creates a file at current directory
 	if err != nil {
 		log.Print(err)
 		return err
 	}
 	defer entriesFile.Close()
+	//app enlarges it to 100MB
 	if err := entriesFile.Truncate(100 * 1024 * 1024); err != nil {
 		log.Print(err)
 		return err
 	}
 
+	//file for entries bounds (end of an entry in bytes from the beginning of the main file)
 	entriesBoundsFile, err := os.OpenFile(filepath.Join(db.Path, group.Name, "entries_bounds"), os.O_CREATE|os.O_APPEND|os.O_RDWR, 0777) // creates a file at current directory
 	if err != nil {
 		log.Print(err)
 		return err
 	}
 	defer entriesBoundsFile.Close()
+	//enlarges it to 1MB
 	if err := entriesBoundsFile.Truncate(1 * 1024 * 1024); err != nil {
 		log.Print(err)
 		return err
 	}
 
+	//empty indexes array
 	group.Indexes = make([]string, 0)
 
+	//open mmap for entries_bounds
 	rwBounds, err := mmap.OpenFile(filepath.Join(db.Path, group.Name, "entries_bounds"), mmap.Read|mmap.Write)
 	if err != nil {
 		log.Print(err)
 		return nil
 	}
 
+	//write info about initial number of entries - 0
 	buff := new(bytes.Buffer)
 	err = binary.Write(buff, binary.LittleEndian, uint64(0))
 	if err != nil {
@@ -112,6 +123,7 @@ func (db *DB) CreateGroup(group *Group) error {
 		EntriesCount: 0,
 	}
 
+	//open mmap for entries
 	rwEntries, err := mmap.OpenFile(filepath.Join(db.Path, group.Name, "entries"), mmap.Read|mmap.Write)
 	if err != nil {
 		log.Print(err)
@@ -125,7 +137,9 @@ func (db *DB) CreateGroup(group *Group) error {
 
 }
 
+//inserts info about entry to entries_bounds file
 func (e *EntriesBoundsMMap) InsertEntry(end int64) error {
+	//save new entry and new end_byte_number
 	buff := new(bytes.Buffer)
 	err := binary.Write(buff, binary.LittleEndian, uint64(end))
 	if err != nil {
@@ -140,6 +154,7 @@ func (e *EntriesBoundsMMap) InsertEntry(end int64) error {
 		return err
 	}
 
+	//increment number of entries
 	e.EntriesCount++
 	buff = new(bytes.Buffer)
 	err = binary.Write(buff, binary.LittleEndian, uint64(e.EntriesCount))
@@ -153,11 +168,13 @@ func (e *EntriesBoundsMMap) InsertEntry(end int64) error {
 	return err
 }
 
+//inserts entry to main data file and corresponding data to other files
 func (g *Group) InsertEntry(entry map[string]interface{}) error {
+	//checks last used space in main data file
 	lastUsedByte := g.EntriesBounds.LastUsedByte()
 
 	//if its the first entry to a group then a new schema is created based on it
-	//otherwise entry is at the beginning checked if it fulfilles the schema
+	//otherwise entry is first beginning checked if it fulfilles the schema
 	if lastUsedByte == 0 {
 		err := g.createSchema(entry)
 		if err != nil {
@@ -182,6 +199,7 @@ func (g *Group) InsertEntry(entry map[string]interface{}) error {
 		return err
 	}
 
+	//inserts data to entries_bounds
 	err = g.EntriesBounds.InsertEntry(lastUsedByte + 1 + int64(entrySize) + EntryLeewaySize)
 	if err != nil {
 		return err
@@ -196,9 +214,9 @@ func (g *Group) InsertEntry(entry map[string]interface{}) error {
 	return nil
 }
 
+//reads last used byte number from the main data file (entries)
 func (e *EntriesBoundsMMap) LastUsedByte() int64 {
 	lastEntryStart := e.EntriesCount * 8
-	fmt.Println(e.EntriesCount)
 	if lastEntryStart < 0 {
 		return 0
 	}
@@ -211,11 +229,13 @@ func (e *EntriesBoundsMMap) LastUsedByte() int64 {
 
 	lastUsedByte := binary.LittleEndian.Uint64(valueByteArray)
 
-	fmt.Println(lastUsedByte)
-
 	return int64(lastUsedByte)
 }
 
+//updates indexes with entries ID
+//if value already been present in other entries, then the ID
+//is jsut added at the end of the index file
+//otherwise, a new index file is created
 func (g *Group) UpdateIndexes(entry map[string]interface{}, id int64) error {
 	for k, v := range entry {
 		for _, indexName := range g.Indexes {
@@ -241,14 +261,16 @@ func (g *Group) UpdateIndexes(entry map[string]interface{}, id int64) error {
 	return nil
 }
 
+//loads data about a group: name, schema, indexes array, number of entries
+//opens mmaps for entries and entries_bounds files
 func (g *Group) LoadGroup() error {
-	//main data file
+	//reading main data file
 	entriesMap, err := mmap.OpenFile(filepath.Join(g.DB.Path, g.Name, "entries"), mmap.Read|mmap.Write)
 	if err != nil {
 		return err
 	}
 	g.RWMap = entriesMap
-	//entries bounds file
+	//reading entries bounds file
 	entriesBoundsMMap, err := mmap.OpenFile(filepath.Join(g.DB.Path, g.Name, "entries_bounds"), mmap.Read|mmap.Write)
 	if err != nil {
 		return err
@@ -264,7 +286,7 @@ func (g *Group) LoadGroup() error {
 		RWMap:        entriesBoundsMMap,
 	}
 
-	//indexes (just field names)
+	//reading indexes (just field names)
 	g.Indexes = make([]string, 0)
 	files, err := os.ReadDir(filepath.Join(g.DB.Path, g.Name, "indexes"))
 	if err != nil {
@@ -277,6 +299,7 @@ func (g *Group) LoadGroup() error {
 		}
 	}
 
+	//reading schema
 	_, err = os.Stat(filepath.Join(g.DB.Path, g.Name, "schema"))
 	if os.IsNotExist(err) {
 		return nil
@@ -301,9 +324,13 @@ func (g *Group) LoadGroup() error {
 	return nil
 }
 
+//reads up to 100 entries based on given filters
 func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 	notIndexedFields := make(map[string]interface{}, 0)
 	finalIndexedList := make([]int, 0)
+	indexUsed := false
+	//first checks if indexes exist, if so method reads them and filters with other
+	//previously read indexes
 	for k, v := range filters {
 		if g.doesIndexExist(k) {
 			indexedList, err := g.getIndexedList(k, v)
@@ -318,19 +345,27 @@ func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 			} else {
 				finalIndexedList = utils.GetArraysIntersection(indexedList, finalIndexedList)
 			}
+			indexUsed = true
 
 		} else {
 			notIndexedFields[k] = v
 		}
 	}
-	if len(finalIndexedList) == 0 {
+	//if there werent indexes app can already start readingby batches using normal fields
+	if !indexUsed {
 		return g.ReadByBatches(filters)
+	}
+	//if there were indexes but we already filtered out all possibilities app can return empty array
+	if len(finalIndexedList) == 0 {
+		return nil, nil
 	}
 
 	entries := make([][]byte, 0)
 
+	//iterating over indexed entries and if case there are other filters
+	//we check if just read entry is ok with those other filters
 	for i := 0; i < len(finalIndexedList); i++ {
-		start, end, err := g.EntriesBounds.GetEntry(int64(finalIndexedList[i]))
+		start, end, err := g.EntriesBounds.GetEntry(int64(finalIndexedList[i]) + 1)
 		if err != nil {
 			return nil, err
 		}
@@ -356,6 +391,7 @@ func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 	return entries, nil
 }
 
+//method for iterating over indexes array
 func (g *Group) doesIndexExist(key string) bool {
 	for _, index := range g.Indexes {
 		if key == index {
@@ -365,6 +401,7 @@ func (g *Group) doesIndexExist(key string) bool {
 	return false
 }
 
+//reads into an array all IDs from a specific index file
 func (g *Group) getIndexedList(key string, value interface{}) ([]int, error) {
 	valueStringified, err := utils.InterfaceToString(value)
 	if err != nil {
@@ -390,6 +427,8 @@ func (g *Group) getIndexedList(key string, value interface{}) ([]int, error) {
 	return IDs, nil
 }
 
+//Reads entries bounds from entries_bounds file
+//reads current entries end byte and previous entries end byte
 func (e *EntriesBoundsMMap) GetEntry(index int64) (int64, int64, error) {
 	start := make([]byte, 8)
 	end := make([]byte, 8)
@@ -413,6 +452,8 @@ func (e *EntriesBoundsMMap) GetEntry(index int64) (int64, int64, error) {
 	return int64(startInt), int64(endInt), nil
 }
 
+//reads entry json entry from main data file based on it's
+//start and end bytes (bounds)
 func (g *Group) GetEntry(start, end int64) ([]byte, error) {
 	entryByteArray := make([]byte, 0)
 	leftBrackets := 0
@@ -432,6 +473,8 @@ func (g *Group) GetEntry(start, end int64) ([]byte, error) {
 	return nil, errors.New("corrupted entry")
 }
 
+//creates text file with json object that has all top level fields
+//from the first entry to the group and fills them with nulls
 func (g *Group) createSchema(entry map[string]interface{}) error {
 	schemaEntry := make(map[string]interface{}, 0)
 	for k := range entry {
@@ -455,6 +498,8 @@ func (g *Group) createSchema(entry map[string]interface{}) error {
 	return nil
 }
 
+//checks if entry has all fields from schema present
+//they can be null but the have to be explicitly defined
 func (g *Group) checkSchemaCorrectness(entry map[string]interface{}) bool {
 	checkMap := make(map[string]bool)
 	for schemaKey := range g.Schema {
@@ -475,11 +520,14 @@ func (g *Group) checkSchemaCorrectness(entry map[string]interface{}) bool {
 	return true
 }
 
+//reads from main data file up to 100 entries
+//if filters map is not nil then all those entries are also filtered
+//otherwise it just reads up to 100 entries from the file
 func (g *Group) ReadByBatches(filters map[string]interface{}) ([][]byte, error) {
 	loopCounter := 0
 	resultEntries := make([][]byte, 0)
 	for {
-		for i := 1; i < int(g.EntriesBounds.EntriesCount) && i < (loopCounter+1)*100+1; i++ {
+		for i := 1; i <= int(g.EntriesBounds.EntriesCount) && i < (loopCounter+1)*100+1; i++ {
 			entryStart, entryEnd, err := g.EntriesBounds.GetEntry(int64(i))
 			if err != nil {
 				return nil, err
@@ -509,6 +557,8 @@ func (g *Group) ReadByBatches(filters map[string]interface{}) ([][]byte, error) 
 	return resultEntries, nil
 }
 
+//creates new index directory, reads all entries one by one
+//and creates corresponding index value files
 func (g *Group) CreateIndex(indexField string) error {
 	for _, index := range g.Indexes {
 		if index == indexField {
@@ -538,12 +588,14 @@ func (g *Group) CreateIndex(indexField string) error {
 		return errors.New("field cannot be indexed because of it's type")
 	}
 
+	//create directory for a given field that should be indexed
 	err = os.Mkdir(filepath.Join(g.DB.Path, g.Name, "indexes", indexField), 0777)
 	if err != nil {
 		return err
 	}
 	g.Indexes = append(g.Indexes, indexField)
 
+	//iterate over all entries and save indexes
 	for i := 1; i <= int(g.EntriesBounds.EntriesCount); i++ {
 		entryStart, entryEnd, err := g.EntriesBounds.GetEntry(int64(i))
 		if err != nil {
@@ -567,6 +619,7 @@ func (g *Group) CreateIndex(indexField string) error {
 	return nil
 }
 
+//removes index field directory and removes index field name from indexes array
 func (g *Group) DeleteIndex(indexField string) error {
 	indexI := -1
 	for i, index := range g.Indexes {
@@ -575,9 +628,6 @@ func (g *Group) DeleteIndex(indexField string) error {
 			break
 		}
 	}
-	fmt.Println(g.Indexes)
-	fmt.Println(indexI)
-	fmt.Println(g.Indexes[indexI])
 	if indexI == -1 {
 		return errors.New("index does not exist")
 	}
