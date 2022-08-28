@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -403,6 +404,76 @@ func (g *Group) doesIndexExist(key string) bool {
 
 //reads into an array all IDs from a specific index file
 func (g *Group) getIndexedList(key string, value interface{}) ([]int, error) {
+	//if user specified any comparator then app reads all index's values
+	//and compares them with received value
+	//otherwise, app treats it just as an == search
+	fmt.Println(reflect.TypeOf(value).Kind())
+	if reflect.TypeOf(value).Kind() == reflect.Map {
+		valueStringified, err := utils.InterfaceToString(value.(map[string]interface{})["value"])
+		if err != nil {
+			return nil, err
+		}
+		signStringified, err := utils.InterfaceToString(value.(map[string]interface{})["sign"])
+		if err != nil {
+			return nil, err
+		}
+		valueStringified = strings.ToLower(valueStringified)
+		valueStringified = strings.Replace(valueStringified, " ", "_", -1)
+
+		files, err := os.ReadDir(filepath.Join(g.DB.Path, g.Name, "indexes", key))
+		if err != nil {
+			return nil, err
+		}
+
+		IDs := make([]int, 0)
+		for _, file := range files {
+			shouldRead := false
+			fileContent, err := os.ReadFile(filepath.Join(g.DB.Path, g.Name, "indexes", key, file.Name()))
+			if err != nil {
+				return nil, err
+			}
+			IDsStringified := strings.Split(string(fileContent), ";")
+			switch signStringified {
+			case "=":
+				shouldRead = file.Name() == valueStringified
+			case "!":
+				shouldRead = file.Name() != valueStringified
+			case "<":
+				shouldRead = file.Name() < valueStringified
+			case ">":
+				shouldRead = file.Name() > valueStringified
+			case "<=":
+				shouldRead = file.Name() <= valueStringified
+			case ">=":
+				shouldRead = file.Name() >= valueStringified
+			case "%=":
+				if len(file.Name()) >= len(valueStringified) {
+					shouldRead = file.Name()[len(file.Name())-len(valueStringified):len(file.Name())] == valueStringified
+				}
+			case "=%":
+				if len(file.Name()) >= len(valueStringified) {
+					shouldRead = file.Name()[:len(valueStringified)] == valueStringified
+				}
+			case "%=%":
+				shouldRead = strings.Contains(file.Name(), valueStringified)
+			default:
+				return nil, errors.New("wrong comparator")
+
+			}
+			if shouldRead {
+				for i := 0; i < len(IDsStringified)-1; i++ {
+					IDIntified, err := strconv.Atoi(IDsStringified[i])
+					if err != nil {
+						return nil, err
+					}
+					IDs = append(IDs, IDIntified)
+				}
+			}
+
+		}
+		return IDs, nil
+
+	}
 	valueStringified, err := utils.InterfaceToString(value)
 	if err != nil {
 		return nil, err
