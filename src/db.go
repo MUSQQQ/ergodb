@@ -13,19 +13,19 @@ import (
 
 const mainDBName string = "db"
 
-// main DB object, contains all collections inside it
+// main DB object, contains all groups inside it
 type DB struct {
 	Name   string
 	Path   string            // path relative to the binary file
-	Groups map[string]*Group // map of groups in database (keys are names od those collections)
-	Config *DBConfig         // Special config contained in a seprate file in main db directory
+	Groups map[string]*Group // map of groups in database (keys are the names of thosse groups)
+	Config *DBConfig         // Special config contained in a seprate file in main db directory (db_config.json)
 }
 
 type DBConfig struct {
-	Name                       string           `json:name`
-	ConcurrentConnectionsLimit int              `json:concurrent_connections_limit`
-	ConnectionTimeout          int64            `json:connection_timeout`
-	Users                      map[string]*User `json:users`
+	Name                       string           `json:"name"`
+	ConcurrentConnectionsLimit int              `json:"concurrent_connections_limit"`
+	ConnectionTimeout          int64            `json:"connection_timeout"`
+	Users                      map[string]*User `json:"users"`
 	sync.Mutex
 }
 
@@ -33,6 +33,7 @@ type configData struct {
 	Name string
 }
 
+//TBD
 func NewDefaultDBConfigFile() (*DBConfig, error) {
 	//create a file with default configuration
 	_, err := os.Stat(filepath.Join("", fmt.Sprintf("%s_config.json", mainDBName)))
@@ -42,6 +43,7 @@ func NewDefaultDBConfigFile() (*DBConfig, error) {
 	return &DBConfig{}, nil
 }
 
+//TBD
 func (db *DB) UpdateDBConfigFile(configData configData) (*DBConfig, error) {
 	// retrieve config from json to predefined struct
 	// update desired struct fields
@@ -106,7 +108,7 @@ func LoadDB() (*DB, error) {
 	return mainDB, nil
 }
 
-// method for creating a new DB with default configuration
+//TBD for a case when this is the first time running this program
 func NewDefaultDB() (*DB, error) {
 	err := os.Mkdir(filepath.Join("", mainDBName), os.ModePerm)
 	if err != nil {
@@ -132,6 +134,7 @@ func NewDefaultDB() (*DB, error) {
 	}, nil
 }
 
+//only reading names and for every group invoking separate load procedure
 func (db *DB) LoadGroups() error {
 	files, err := os.ReadDir(db.Path)
 	if err != nil {
