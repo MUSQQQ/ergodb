@@ -19,6 +19,9 @@ func NewServer(config *config.Config, api *API) *Server {
 	}
 }
 
+//basic tcp server with no additional config tweaks in socket files
+//that's why the maximum tcp 'packet' size is only 4096 bytes
+//solution can be seen in api.go: now max size is around 35MB
 func (s *Server) Run() {
 	listener, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%s", s.config.Port))
 	if err != nil {

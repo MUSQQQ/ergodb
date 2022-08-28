@@ -9,9 +9,10 @@ import (
 )
 
 func main() {
-
+	//reads app config
 	config := config.Parse()
 
+	//reads db (+db config +groups data)
 	mainDB, err := src.LoadDB()
 	if err != nil {
 		log.Panic(err)
@@ -21,9 +22,11 @@ func main() {
 		log.Println(err)
 	}
 	fmt.Println(path)
+	//create api and server
 	api := src.NewAPI(config, mainDB)
 	server := src.NewServer(config, api)
 
+	//boom
 	server.Run()
 
 }

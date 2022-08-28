@@ -6,6 +6,7 @@ import (
 	"strconv"
 )
 
+//returns a new array consisting only of values that were present in both original arrays
 func GetArraysIntersection(a, b []int) []int {
 	hashTable := make(map[int]bool, 0)
 	for _, elem := range a {
@@ -21,9 +22,14 @@ func GetArraysIntersection(a, b []int) []int {
 	return result
 }
 
+//checks what is the type of a field in accepted json object
+//for strings, ints and bools it's possible to index them so the method
+//converts them to strings
+//in case of a null value the app still has to be able to index it
+//because other entries can have normal values in this field
 func InterfaceToString(val interface{}) (string, error) {
 	if val == nil {
-		return "", nil
+		return "null", nil
 	}
 	valType := reflect.TypeOf(val)
 	switch valType.Kind() {
@@ -38,6 +44,7 @@ func InterfaceToString(val interface{}) (string, error) {
 	}
 }
 
+//checks if app should return specific entry, based on received filters
 func FilterMap(entry, filters map[string]interface{}) bool {
 	for k, v := range filters {
 		value, exists := entry[k]
