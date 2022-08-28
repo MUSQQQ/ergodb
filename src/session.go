@@ -300,6 +300,8 @@ func (s *Session) InsertEntries(data CommandData) (string, error) {
 
 //returns up to 100 entries(for now) after filtering chosen fields by given values
 //json data: {"group":"group_name","filters":{"field1":"value1","field2":"value2"...}}
+//for other comparators filters should look like that:
+//{"field1":{"value":"some_value","sign":">="},"field2":{"value":"some_other_value","sign":"%=%"}...}
 func (s *Session) GetEntries(data CommandData) (string, error) {
 	entry := make(map[string]interface{})
 	err := json.Unmarshal([]byte(data.JsonData), &entry)
