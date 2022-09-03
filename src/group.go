@@ -7,6 +7,7 @@ import (
 	"ergodb/utils"
 	"errors"
 	"fmt"
+	"io/ioutil"
 	"log"
 	"os"
 	"path/filepath"
@@ -262,6 +263,23 @@ func (g *Group) UpdateIndexes(entry map[string]interface{}, id int64) error {
 	return nil
 }
 
+//method used while creating a new index
+func (g *Group) UpdateIndex(key, value string, id int64) error {
+	value = strings.ToLower(value)
+	value = strings.Replace(value, " ", "_", -1)
+	f, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "indexes", key, value), os.O_CREATE|os.O_APPEND|os.O_RDWR, 0777)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.WriteString(fmt.Sprintf("%d;", id))
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
 //loads data about a group: name, schema, indexes array, number of entries
 //opens mmaps for entries and entries_bounds files
 func (g *Group) LoadGroup() error {
@@ -374,6 +392,10 @@ func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		//check for deleted entry
+		if entry == nil {
+			continue
+		}
 		if len(notIndexedFields) > 0 {
 			entryMap := make(map[string]interface{})
 			err = json.Unmarshal(entry, &entryMap)
@@ -402,12 +424,11 @@ func (g *Group) doesIndexExist(key string) bool {
 	return false
 }
 
-//reads into an array all IDs from a specific index file
+//reads all IDs from a specific index file into an array
 func (g *Group) getIndexedList(key string, value interface{}) ([]int, error) {
 	//if user specified any comparator then app reads all index's values
 	//and compares them with received value
 	//otherwise, app treats it just as an == search
-	fmt.Println(reflect.TypeOf(value).Kind())
 	if reflect.TypeOf(value).Kind() == reflect.Map {
 		valueStringified, err := utils.InterfaceToString(value.(map[string]interface{})["value"])
 		if err != nil {
@@ -427,38 +448,14 @@ func (g *Group) getIndexedList(key string, value interface{}) ([]int, error) {
 
 		IDs := make([]int, 0)
 		for _, file := range files {
-			shouldRead := false
 			fileContent, err := os.ReadFile(filepath.Join(g.DB.Path, g.Name, "indexes", key, file.Name()))
 			if err != nil {
 				return nil, err
 			}
 			IDsStringified := strings.Split(string(fileContent), ";")
-			switch signStringified {
-			case "=":
-				shouldRead = file.Name() == valueStringified
-			case "!":
-				shouldRead = file.Name() != valueStringified
-			case "<":
-				shouldRead = file.Name() < valueStringified
-			case ">":
-				shouldRead = file.Name() > valueStringified
-			case "<=":
-				shouldRead = file.Name() <= valueStringified
-			case ">=":
-				shouldRead = file.Name() >= valueStringified
-			case "%=":
-				if len(file.Name()) >= len(valueStringified) {
-					shouldRead = file.Name()[len(file.Name())-len(valueStringified):len(file.Name())] == valueStringified
-				}
-			case "=%":
-				if len(file.Name()) >= len(valueStringified) {
-					shouldRead = file.Name()[:len(valueStringified)] == valueStringified
-				}
-			case "%=%":
-				shouldRead = strings.Contains(file.Name(), valueStringified)
-			default:
-				return nil, errors.New("wrong comparator")
-
+			shouldRead, err := utils.IsEntryToKeep(file.Name(), valueStringified, signStringified)
+			if err != nil {
+				return nil, err
 			}
 			if shouldRead {
 				for i := 0; i < len(IDsStringified)-1; i++ {
@@ -529,6 +526,10 @@ func (g *Group) GetEntry(start, end int64) ([]byte, error) {
 	entryByteArray := make([]byte, 0)
 	leftBrackets := 0
 	rightBrackets := 0
+	//check if the entry has been deleted
+	if g.RWMap.At(int(start)) == byte(1) {
+		return nil, nil
+	}
 	for i := start; i < end; i++ {
 		byteChar := g.RWMap.At(int(i))
 		if byteChar == byte('{') {
@@ -607,6 +608,10 @@ func (g *Group) ReadByBatches(filters map[string]interface{}) ([][]byte, error) 
 			if err != nil {
 				return nil, err
 			}
+			//check for deleted entry
+			if entry == nil {
+				continue
+			}
 			if filters == nil {
 				resultEntries = append(resultEntries, entry)
 			} else {
@@ -641,16 +646,25 @@ func (g *Group) CreateIndex(indexField string) error {
 	}
 
 	//check if field data type can be indexed
-	entryStart, entryEnd, err := g.EntriesBounds.GetEntry(1)
-	if err != nil {
-		return err
+	//we have to do it in a loop cause first N entries could be deleted
+	var firstEntry []byte
+	for i := 1; i <= int(g.EntriesBounds.EntriesCount); i++ {
+		entryStart, entryEnd, err := g.EntriesBounds.GetEntry(1)
+		if err != nil {
+			return err
+		}
+		firstEntry, err = g.GetEntry(entryStart, entryEnd)
+		if err != nil {
+			return err
+		}
+		if firstEntry == nil {
+			continue
+		}
+		break
 	}
-	firstEntry, err := g.GetEntry(entryStart, entryEnd)
-	if err != nil {
-		return err
-	}
+
 	entryMap := make(map[string]interface{}, 0)
-	err = json.Unmarshal(firstEntry, &entryMap)
+	err := json.Unmarshal(firstEntry, &entryMap)
 	if err != nil {
 		return err
 	}
@@ -672,16 +686,23 @@ func (g *Group) CreateIndex(indexField string) error {
 		if err != nil {
 			return err
 		}
-		firstEntry, err := g.GetEntry(entryStart, entryEnd)
+		entry, err := g.GetEntry(entryStart, entryEnd)
 		if err != nil {
 			return err
+		}
+		if entry == nil {
+			continue
 		}
 		entryMap := make(map[string]interface{}, 0)
 		err = json.Unmarshal(firstEntry, &entryMap)
 		if err != nil {
 			return err
 		}
-		err = g.UpdateIndexes(entryMap, int64(i-1))
+		valueStringified, err := utils.InterfaceToString(entryMap[indexField])
+		if err != nil {
+			return err
+		}
+		err = g.UpdateIndex(indexField, valueStringified, int64(i-1))
 		if err != nil {
 			return err
 		}
@@ -708,4 +729,81 @@ func (g *Group) DeleteIndex(indexField string) error {
 	}
 	g.Indexes = append(g.Indexes[:indexI], g.Indexes[indexI+1:]...)
 	return nil
+}
+
+//if an entry is goin to be deleted, it's space in entries file will be filled with empty bytes
+//except the first byte of an entry which will be holding a sign of an empty entry
+//after that, the entry info is going to be removed from index files
+func (g *Group) DeleteEntries(filters map[string]interface{}) (int, error) {
+	entriesDeletedNum := 0
+
+	//iterate over all entries
+	for i := 1; i <= int(g.EntriesBounds.EntriesCount); i++ {
+		entryStart, entryEnd, err := g.EntriesBounds.GetEntry(int64(i))
+		if err != nil {
+			return 0, err
+		}
+		entry, err := g.GetEntry(entryStart, entryEnd)
+		if err != nil {
+			return 0, err
+		}
+		if entry == nil {
+			continue
+		}
+		entryMap := make(map[string]interface{})
+		err = json.Unmarshal(entry, &entryMap)
+		if err != nil {
+			return 0, err
+		}
+		if !utils.IsEntryOkWithFilters(entryMap, filters) {
+			continue
+		}
+		//fill first byte of an entry with an empty entry mark and fill the rest with nothingness
+		emptyEntry := make([]byte, entryEnd-entryStart)
+		emptyEntry[0] = byte(1)
+		_, err = g.RWMap.WriteAt(emptyEntry, entryStart)
+		if err != nil {
+			return 0, err
+		}
+		entriesDeletedNum++
+
+		//delete any index data
+		for k, v := range entryMap {
+			_, err := os.Stat(filepath.Join(g.DB.Path, g.Name, "indexes", k))
+			if os.IsNotExist(err) {
+				continue
+			}
+			vStringified, err := utils.InterfaceToString(v)
+			if err != nil {
+				return 0, err
+			}
+			vStringified = strings.ToLower(vStringified)
+			vStringified = strings.Replace(vStringified, " ", "_", -1)
+			f, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "indexes", k, vStringified), os.O_RDWR|os.O_CREATE, 0777)
+			if err != nil {
+				return 0, err
+			}
+			defer f.Close()
+			data, err := ioutil.ReadAll(f)
+			if err != nil {
+				return 0, err
+			}
+			dataStringified := string(data)
+			dataStringified = strings.Replace(dataStringified, fmt.Sprintf("%d;", i-1), "", 1)
+
+			err = f.Truncate(0)
+			if err != nil {
+				return 0, err
+			}
+			_, err = f.Seek(0, 0)
+			if err != nil {
+				return 0, err
+			}
+			_, err = f.Write([]byte(dataStringified))
+			if err != nil {
+				return 0, err
+			}
+		}
+	}
+	return entriesDeletedNum, nil
 }

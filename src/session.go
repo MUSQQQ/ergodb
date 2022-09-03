@@ -24,10 +24,10 @@ type CommandData struct {
 
 var commandMap = map[string]map[string]func(*Session, CommandData) (string, error){
 	"delete": {
-		"group": nil,
-		"entry": nil,
-		"user":  (*Session).DeleteUser,
-		"index": (*Session).DeleteIndex,
+		"group":   nil,
+		"user":    (*Session).DeleteUser,
+		"index":   (*Session).DeleteIndex,
+		"entries": (*Session).DeleteEntries,
 	},
 	"login": {
 		"user": (*Session).Login,
@@ -392,4 +392,25 @@ func (s *Session) DeleteIndex(data CommandData) (string, error) {
 		return "", err
 	}
 	return "index deleted", nil
+}
+
+func (s *Session) DeleteEntries(data CommandData) (string, error) {
+	entry := make(map[string]interface{})
+	err := json.Unmarshal([]byte(data.JsonData), &entry)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := entry["group"]; !exists {
+		return "group is not specified", nil
+	}
+	if _, exists := entry["filters"]; !exists {
+		return "filters not specified", nil
+	}
+
+	num, err := s.MainDB.Groups[entry["group"].(string)].DeleteEntries(entry["filters"].(map[string]interface{}))
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d entries deleted", num), err
+
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"strconv"
+	"strings"
 )
 
 //returns a new array consisting only of values that were present in both original arrays
@@ -52,6 +53,50 @@ func FilterMap(entry, filters map[string]interface{}) bool {
 			return false
 		}
 		if value != v {
+			return false
+		}
+	}
+	return true
+}
+
+//method used in richer filtering of indexed fields
+func IsEntryToKeep(fileName, value, sign string) (bool, error) {
+	switch sign {
+	case "=":
+		return fileName == value, nil
+	case "!":
+		return fileName != value, nil
+	case "<":
+		return fileName < value, nil
+	case ">":
+		return fileName > value, nil
+	case "<=":
+		return fileName <= value, nil
+	case ">=":
+		return fileName >= value, nil
+	case "%=":
+		if len(fileName) >= len(value) {
+			return fileName[len(fileName)-len(value):] == value, nil
+		} else {
+			return false, nil
+		}
+	case "=%":
+		if len(fileName) >= len(value) {
+			return fileName[:len(value)] == value, nil
+		} else {
+			return false, nil
+		}
+	case "%=%":
+		return strings.Contains(fileName, value), nil
+	default:
+		return false, errors.New("wrong comparator")
+
+	}
+}
+
+func IsEntryOkWithFilters(entry, filters map[string]interface{}) bool {
+	for filterKey, filterValue := range filters {
+		if entry[filterKey] != filterValue {
 			return false
 		}
 	}
