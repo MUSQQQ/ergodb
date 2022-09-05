@@ -816,20 +816,17 @@ func (g *Group) DeleteEntries(filters map[string]interface{}) (int, error) {
 		}
 		entriesDeletedNum++
 
-		/* has to be implemented again
 		//delete any index data
-		for k, v := range entryMap {
-			_, err := os.Stat(filepath.Join(g.DB.Path, g.Name, "indexes", k))
-			if os.IsNotExist(err) {
-				continue
-			}
-			vStringified, err := utils.InterfaceToString(v)
+		for _, indexFile := range g.Indexes {
+			vStringified, err := utils.InterfaceToString(entryMap[indexFile.Name])
 			if err != nil {
 				return 0, err
 			}
-
+			err = indexFile.DeleteID(vStringified, int64(i)-1)
+			if err != nil {
+				return 0, err
+			}
 		}
-		*/
 	}
 	return entriesDeletedNum, nil
 }

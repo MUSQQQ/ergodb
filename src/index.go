@@ -3,6 +3,7 @@ package src
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -277,8 +278,49 @@ func (indf *IndexFile) AddNewBucket(bucketAddress uint64) error {
 	return nil
 }
 
-/*
-func (i *IndexFile) DeleteID(value string, id int64) error {
+func (indf *IndexFile) DeleteID(value string, id int64) error {
+	valueHash := sdbmHash([]byte(value))
+	mainBucketNumber, err := firstFourDigits(valueHash)
+	if err != nil {
+		return err
+	}
+	bucketAddress := 8 + mainBucketNumber*BucketSize
+	for {
+		for i := 0; i < 40; i++ {
+			keyBytes := make([]byte, 8)
+			_, err := indf.RWMap.ReadAt(keyBytes, int64(bucketAddress)+int64(9+(1+16)*i))
+			if err != nil {
+				return err
+			}
+			//reached the end of entries
+			if binary.LittleEndian.Uint64(keyBytes) == 0 {
+				return errors.New("index not found")
+			}
 
+			presenceByte := indf.RWMap.At(int(bucketAddress) + 8)
+			if presenceByte == byte(0) {
+				continue
+			}
+
+			if binary.LittleEndian.Uint64(keyBytes) == valueHash {
+				deleteFlagByte := []byte{byte(0)}
+				_, err := indf.RWMap.WriteAt(deleteFlagByte, int64(bucketAddress)+8)
+				if err != nil {
+					return err
+				}
+				return nil
+			}
+		}
+		//checking for a new bucket
+		newBucketAddressBytes := make([]byte, 8)
+		_, err := indf.RWMap.ReadAt(newBucketAddressBytes, int64(bucketAddress))
+		if err != nil {
+			return err
+		}
+		if binary.LittleEndian.Uint64(newBucketAddressBytes) == 0 {
+			break
+		}
+		bucketAddress = binary.LittleEndian.Uint64(newBucketAddressBytes)
+	}
+	return errors.New("index not found")
 }
-*/
