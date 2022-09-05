@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -258,7 +259,6 @@ func (s *Session) InsertEntry(data CommandData) (string, error) {
 //allows to insert multiple entries at once
 //json data:{"group":"group_name","entries":[{"field1":"value_of_field1","field2":...},{"field1":"value_of_field1","field2":...}...]}
 func (s *Session) InsertEntries(data CommandData) (string, error) {
-	fmt.Println(data.JsonData)
 	entry := make(map[string]interface{})
 	err := json.Unmarshal([]byte(data.JsonData), &entry)
 	if err != nil {
@@ -312,6 +312,9 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 		return "group is not specified", nil
 	}
 
+	timeStart := time.Now().UnixMicro()
+	fmt.Println(timeStart)
+
 	var entryByteArray [][]byte
 	if _, exists := entry["filters"]; !exists {
 		entryByteArray, err = s.MainDB.Groups[entry["group"].(string)].ReadByBatches(nil)
@@ -324,6 +327,9 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 			return "", err
 		}
 	}
+	timeEnd := time.Now().UnixMicro()
+	fmt.Println(timeEnd)
+	fmt.Printf("time elapsed(in microseconds): %d\n", timeEnd-timeStart)
 
 	var result bytes.Buffer
 	err = result.WriteByte(byte('['))

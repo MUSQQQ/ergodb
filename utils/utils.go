@@ -8,13 +8,13 @@ import (
 )
 
 //returns a new array consisting only of values that were present in both original arrays
-func GetArraysIntersection(a, b []int) []int {
-	hashTable := make(map[int]bool, 0)
+func GetArraysIntersection(a, b []int64) []int64 {
+	hashTable := make(map[int64]bool, 0)
 	for _, elem := range a {
 		hashTable[elem] = true
 	}
 
-	result := make([]int, 0)
+	result := make([]int64, 0)
 	for _, elem := range b {
 		if _, exists := hashTable[elem]; exists {
 			result = append(result, elem)

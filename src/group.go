@@ -7,7 +7,6 @@ import (
 	"ergodb/utils"
 	"errors"
 	"fmt"
-	"io/ioutil"
 	"log"
 	"os"
 	"path/filepath"
@@ -33,7 +32,7 @@ var indexUpdateFailedError error = errors.New("index update failed")
 type Group struct {
 	Name          string                 `json:"name"`
 	DB            *DB                    `json:"-"`
-	Indexes       []string               `json:"indexes"` // array of indexed field names
+	Indexes       map[string]*IndexFile  `json:"indexes"` // map of index files
 	EntriesBounds *EntriesBoundsMMap     `json:"-"`       // object for reading from entries_bounds file
 	RWMap         *mmap.File             `json:"-"`       // mmap for main data file
 	Schema        map[string]interface{} `json:"schema"`  // read from the schema file, if it's not empty then the group already has some data in it
@@ -96,7 +95,7 @@ func (db *DB) CreateGroup(group *Group) error {
 	}
 
 	//empty indexes array
-	group.Indexes = make([]string, 0)
+	group.Indexes = make(map[string]*IndexFile, 0)
 
 	//open mmap for entries_bounds
 	rwBounds, err := mmap.OpenFile(filepath.Join(db.Path, group.Name, "entries_bounds"), mmap.Read|mmap.Write)
@@ -193,12 +192,73 @@ func (g *Group) InsertEntry(entry map[string]interface{}) error {
 		return err
 	}
 
+	lastEntryByte := int64(0)
+	if g.EntriesBounds.EntriesCount > 0 {
+		_, lastEntryByte, err = g.EntriesBounds.GetEntry(g.EntriesBounds.EntriesCount)
+		if err != nil {
+			return err
+		}
+	}
+
+	fmt.Println(int64(g.RWMap.Len()) - lastEntryByte)
+	fmt.Println(lastEntryByte)
+
+	if int64(g.RWMap.Len())-lastEntryByte < 1*1024*1024 {
+		f, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "entries"), os.O_WRONLY, 0777)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		err = f.Truncate(int64(g.RWMap.Len()) + 100*1024*1024)
+		if err != nil {
+			return err
+		}
+
+		err = g.RWMap.Close()
+		if err != nil {
+			return err
+		}
+
+		newRWMap, err := mmap.OpenFile(filepath.Join(g.DB.Path, g.Name, "entries"), mmap.Read|mmap.Write)
+		if err != nil {
+			return err
+		}
+		g.RWMap = newRWMap
+	}
+
 	//first the size of an entry is being saved because in case of an error during
 	//saving entry to main data file we will just loose X number of bytes instead of loosing
 	//knowledge about actual entries size which would disable ability to read them properly
 	entrySize, err := g.RWMap.WriteAt(entryByteArray, lastUsedByte)
 	if err != nil {
 		return err
+	}
+
+	//check if theres a need to truncate entries_bounds file
+
+	if int64(g.EntriesBounds.RWMap.Len())-g.EntriesBounds.EntriesCount*8 < 128 {
+		f, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "entries_bounds"), os.O_WRONLY, 0777)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		fmt.Println("truncation started")
+		fmt.Println(g.EntriesBounds.RWMap.Len() + 1*1024*1024)
+		err = f.Truncate(int64(g.EntriesBounds.RWMap.Len()) + 1*1024*1024)
+		if err != nil {
+			return err
+		}
+
+		err = g.EntriesBounds.RWMap.Close()
+		if err != nil {
+			return err
+		}
+
+		newRWMap, err := mmap.OpenFile(filepath.Join(g.DB.Path, g.Name, "entries_bounds"), mmap.Read|mmap.Write)
+		if err != nil {
+			return err
+		}
+		g.EntriesBounds.RWMap = newRWMap
 	}
 
 	//inserts data to entries_bounds
@@ -240,20 +300,13 @@ func (e *EntriesBoundsMMap) LastUsedByte() int64 {
 //otherwise, a new index file is created
 func (g *Group) UpdateIndexes(entry map[string]interface{}, id int64) error {
 	for k, v := range entry {
-		for _, indexName := range g.Indexes {
-			if k == indexName {
+		for _, indexFile := range g.Indexes {
+			if k == indexFile.Name {
 				valueStringified, err := utils.InterfaceToString(v)
-				valueStringified = strings.ToLower(valueStringified)
-				valueStringified = strings.Replace(valueStringified, " ", "_", -1)
 				if err != nil {
 					return err
 				}
-				f, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "indexes", k, valueStringified), os.O_CREATE|os.O_APPEND|os.O_RDWR, 0777)
-				if err != nil {
-					return err
-				}
-				defer f.Close()
-				_, err = f.WriteString(fmt.Sprintf("%d;", id))
+				err = indexFile.InsertID(valueStringified, id)
 				if err != nil {
 					return err
 				}
@@ -305,17 +358,19 @@ func (g *Group) LoadGroup() error {
 		RWMap:        entriesBoundsMMap,
 	}
 
-	//reading indexes (just field names)
-	g.Indexes = make([]string, 0)
+	//reading indexFiles
+	g.Indexes = make(map[string]*IndexFile, 0)
 	files, err := os.ReadDir(filepath.Join(g.DB.Path, g.Name, "indexes"))
 	if err != nil {
 		return err
 	}
 
 	for _, file := range files {
-		if file.IsDir() {
-			g.Indexes = append(g.Indexes, file.Name())
+		indexFile, err := g.LoadIndexFile(file.Name())
+		if err != nil {
+			return err
 		}
+		g.Indexes[file.Name()] = indexFile
 	}
 
 	//reading schema
@@ -346,13 +401,17 @@ func (g *Group) LoadGroup() error {
 //reads up to 100 entries based on given filters
 func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 	notIndexedFields := make(map[string]interface{}, 0)
-	finalIndexedList := make([]int, 0)
+	finalIndexedList := make([]int64, 0)
 	indexUsed := false
 	//first checks if indexes exist, if so method reads them and filters with other
 	//previously read indexes
 	for k, v := range filters {
 		if g.doesIndexExist(k) {
-			indexedList, err := g.getIndexedList(k, v)
+			valueStringified, err := utils.InterfaceToString(v)
+			if err != nil {
+				return nil, err
+			}
+			indexedList, err := g.Indexes[k].ReadIDs(valueStringified)
 			if err != nil {
 				return nil, err
 			}
@@ -416,8 +475,8 @@ func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 
 //method for iterating over indexes array
 func (g *Group) doesIndexExist(key string) bool {
-	for _, index := range g.Indexes {
-		if key == index {
+	for _, indexFile := range g.Indexes {
+		if key == indexFile.Name {
 			return true
 		}
 	}
@@ -599,7 +658,7 @@ func (g *Group) ReadByBatches(filters map[string]interface{}) ([][]byte, error) 
 	loopCounter := 0
 	resultEntries := make([][]byte, 0)
 	for {
-		for i := 1; i <= int(g.EntriesBounds.EntriesCount) && i < (loopCounter+1)*100+1; i++ {
+		for i := loopCounter*100 + 1; i <= int(g.EntriesBounds.EntriesCount) && i < (loopCounter+1)*100+1; i++ {
 			entryStart, entryEnd, err := g.EntriesBounds.GetEntry(int64(i))
 			if err != nil {
 				return nil, err
@@ -636,8 +695,8 @@ func (g *Group) ReadByBatches(filters map[string]interface{}) ([][]byte, error) 
 //creates new index directory, reads all entries one by one
 //and creates corresponding index value files
 func (g *Group) CreateIndex(indexField string) error {
-	for _, index := range g.Indexes {
-		if index == indexField {
+	for _, indexFile := range g.Indexes {
+		if indexFile.Name == indexField {
 			return errors.New("index already exists")
 		}
 	}
@@ -673,12 +732,12 @@ func (g *Group) CreateIndex(indexField string) error {
 		return errors.New("field cannot be indexed because of it's type")
 	}
 
-	//create directory for a given field that should be indexed
-	err = os.Mkdir(filepath.Join(g.DB.Path, g.Name, "indexes", indexField), 0777)
+	//create indexFile
+	indexFile, err := g.NewIndexFile(indexField)
 	if err != nil {
 		return err
 	}
-	g.Indexes = append(g.Indexes, indexField)
+	g.Indexes[indexField] = indexFile
 
 	//iterate over all entries and save indexes
 	for i := 1; i <= int(g.EntriesBounds.EntriesCount); i++ {
@@ -694,7 +753,7 @@ func (g *Group) CreateIndex(indexField string) error {
 			continue
 		}
 		entryMap := make(map[string]interface{}, 0)
-		err = json.Unmarshal(firstEntry, &entryMap)
+		err = json.Unmarshal(entry, &entryMap)
 		if err != nil {
 			return err
 		}
@@ -702,7 +761,7 @@ func (g *Group) CreateIndex(indexField string) error {
 		if err != nil {
 			return err
 		}
-		err = g.UpdateIndex(indexField, valueStringified, int64(i-1))
+		err = g.Indexes[indexField].InsertID(valueStringified, int64(i-1))
 		if err != nil {
 			return err
 		}
@@ -713,21 +772,11 @@ func (g *Group) CreateIndex(indexField string) error {
 
 //removes index field directory and removes index field name from indexes array
 func (g *Group) DeleteIndex(indexField string) error {
-	indexI := -1
-	for i, index := range g.Indexes {
-		if index == indexField {
-			indexI = i
-			break
-		}
-	}
-	if indexI == -1 {
-		return errors.New("index does not exist")
-	}
-	err := os.RemoveAll(filepath.Join(g.DB.Path, g.Name, "indexes", indexField))
+	delete(g.Indexes, indexField)
+	err := os.Remove(filepath.Join(g.DB.Path, g.Name, "indexes", indexField))
 	if err != nil {
 		return err
 	}
-	g.Indexes = append(g.Indexes[:indexI], g.Indexes[indexI+1:]...)
 	return nil
 }
 
@@ -735,6 +784,61 @@ func (g *Group) DeleteIndex(indexField string) error {
 //except the first byte of an entry which will be holding a sign of an empty entry
 //after that, the entry info is going to be removed from index files
 func (g *Group) DeleteEntries(filters map[string]interface{}) (int, error) {
+	entriesDeletedNum := 0
+
+	//iterate over all entries
+	for i := 1; i <= int(g.EntriesBounds.EntriesCount); i++ {
+		entryStart, entryEnd, err := g.EntriesBounds.GetEntry(int64(i))
+		if err != nil {
+			return 0, err
+		}
+		entry, err := g.GetEntry(entryStart, entryEnd)
+		if err != nil {
+			return 0, err
+		}
+		if entry == nil {
+			continue
+		}
+		entryMap := make(map[string]interface{})
+		err = json.Unmarshal(entry, &entryMap)
+		if err != nil {
+			return 0, err
+		}
+		if !utils.IsEntryOkWithFilters(entryMap, filters) {
+			continue
+		}
+		//fill first byte of an entry with an empty entry mark and fill the rest with nothingness
+		emptyEntry := make([]byte, entryEnd-entryStart)
+		emptyEntry[0] = byte(1)
+		_, err = g.RWMap.WriteAt(emptyEntry, entryStart)
+		if err != nil {
+			return 0, err
+		}
+		entriesDeletedNum++
+
+		/* has to be implemented again
+		//delete any index data
+		for k, v := range entryMap {
+			_, err := os.Stat(filepath.Join(g.DB.Path, g.Name, "indexes", k))
+			if os.IsNotExist(err) {
+				continue
+			}
+			vStringified, err := utils.InterfaceToString(v)
+			if err != nil {
+				return 0, err
+			}
+
+		}
+		*/
+	}
+	return entriesDeletedNum, nil
+}
+
+/*
+
+//method for updating an entry. If the size of the chosen entry is smaller then the size of an udpated entry
+//then the original one is deleted and the updated version is inserted at the end
+func (g *Group) UpdateEntry(filters map[string]interface{}) (int, error) {
 	entriesDeletedNum := 0
 
 	//iterate over all entries
@@ -807,3 +911,5 @@ func (g *Group) DeleteEntries(filters map[string]interface{}) (int, error) {
 	}
 	return entriesDeletedNum, nil
 }
+
+*/
