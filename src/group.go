@@ -708,7 +708,7 @@ func (g *Group) CreateIndex(indexField string) error {
 	//we have to do it in a loop cause first N entries could be deleted
 	var firstEntry []byte
 	for i := 1; i <= int(g.EntriesBounds.EntriesCount); i++ {
-		entryStart, entryEnd, err := g.EntriesBounds.GetEntry(1)
+		entryStart, entryEnd, err := g.EntriesBounds.GetEntry(int64(i))
 		if err != nil {
 			return err
 		}
@@ -761,7 +761,7 @@ func (g *Group) CreateIndex(indexField string) error {
 		if err != nil {
 			return err
 		}
-		err = g.Indexes[indexField].InsertID(valueStringified, int64(i-1))
+		err = g.Indexes[indexField].InsertID(valueStringified, int64(i))
 		if err != nil {
 			return err
 		}
@@ -831,82 +831,117 @@ func (g *Group) DeleteEntries(filters map[string]interface{}) (int, error) {
 	return entriesDeletedNum, nil
 }
 
-/*
-
 //method for updating an entry. If the size of the chosen entry is smaller then the size of an udpated entry
 //then the original one is deleted and the updated version is inserted at the end
-func (g *Group) UpdateEntry(filters map[string]interface{}) (int, error) {
-	entriesDeletedNum := 0
+func (g *Group) UpdateEntry(id int64, updatedEntry map[string]interface{}) error {
+	if id < 0 || id > g.EntriesBounds.EntriesCount {
+		return errors.New("incorrect ID")
+	}
 
-	//iterate over all entries
-	for i := 1; i <= int(g.EntriesBounds.EntriesCount); i++ {
-		entryStart, entryEnd, err := g.EntriesBounds.GetEntry(int64(i))
-		if err != nil {
-			return 0, err
-		}
-		entry, err := g.GetEntry(entryStart, entryEnd)
-		if err != nil {
-			return 0, err
-		}
-		if entry == nil {
-			continue
-		}
-		entryMap := make(map[string]interface{})
-		err = json.Unmarshal(entry, &entryMap)
-		if err != nil {
-			return 0, err
-		}
-		if !utils.IsEntryOkWithFilters(entryMap, filters) {
-			continue
-		}
-		//fill first byte of an entry with an empty entry mark and fill the rest with nothingness
-		emptyEntry := make([]byte, entryEnd-entryStart)
-		emptyEntry[0] = byte(1)
-		_, err = g.RWMap.WriteAt(emptyEntry, entryStart)
-		if err != nil {
-			return 0, err
-		}
-		entriesDeletedNum++
+	if !g.checkSchemaCorrectness(updatedEntry) {
+		return errors.New("new entry is invalid")
+	}
 
-		//delete any index data
-		for k, v := range entryMap {
-			_, err := os.Stat(filepath.Join(g.DB.Path, g.Name, "indexes", k))
-			if os.IsNotExist(err) {
-				continue
-			}
-			vStringified, err := utils.InterfaceToString(v)
-			if err != nil {
-				return 0, err
-			}
-			vStringified = strings.ToLower(vStringified)
-			vStringified = strings.Replace(vStringified, " ", "_", -1)
-			f, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "indexes", k, vStringified), os.O_RDWR|os.O_CREATE, 0777)
-			if err != nil {
-				return 0, err
-			}
-			defer f.Close()
-			data, err := ioutil.ReadAll(f)
-			if err != nil {
-				return 0, err
-			}
-			dataStringified := string(data)
-			dataStringified = strings.Replace(dataStringified, fmt.Sprintf("%d;", i-1), "", 1)
+	entryStart, entryEnd, err := g.EntriesBounds.GetEntry(int64(id) + 1)
+	if err != nil {
+		return err
+	}
+	entryBytes, err := g.GetEntry(entryStart, entryEnd)
+	if err != nil {
+		return err
+	}
 
-			err = f.Truncate(0)
-			if err != nil {
-				return 0, err
-			}
-			_, err = f.Seek(0, 0)
-			if err != nil {
-				return 0, err
-			}
-			_, err = f.Write([]byte(dataStringified))
-			if err != nil {
-				return 0, err
+	if entryBytes == nil {
+		return errors.New("original entry deleted")
+	}
+
+	updatedEntryBytes, err := json.Marshal(updatedEntry)
+	if err != nil {
+		return err
+	}
+
+	if int(entryEnd-entryStart) < len(updatedEntryBytes) {
+		err = g.InsertEntry(updatedEntry)
+		if err != nil {
+			return err
+		}
+		err = g.DeleteEntryByID(id)
+		if err != nil {
+			return err
+		}
+		return nil
+	}
+
+	originalEntryLength := len(updatedEntryBytes)
+	for i := originalEntryLength; i < int(entryEnd-entryStart); i++ {
+		updatedEntryBytes = append(updatedEntryBytes, byte(0))
+	}
+
+	_, err = g.RWMap.WriteAt(updatedEntryBytes, entryStart)
+	if err != nil {
+		return err
+	}
+	if len(g.Indexes) > 0 {
+		originalEntryMap := make(map[string]interface{})
+		err = json.Unmarshal(entryBytes, &originalEntryMap)
+		if err != nil {
+			return err
+		}
+		for k, v := range updatedEntry {
+			if _, exists := g.Indexes[k]; exists {
+				newValueStringified, err := utils.InterfaceToString(v)
+				if err != nil {
+					return err
+				}
+				oldValueStringified, err := utils.InterfaceToString(originalEntryMap[k])
+				if err != nil {
+					return err
+				}
+				err = g.Indexes[k].DeleteID(oldValueStringified, id)
+				if err != nil {
+					return err
+				}
+				err = g.Indexes[k].InsertID(newValueStringified, id)
+				if err != nil {
+					return err
+				}
 			}
 		}
 	}
-	return entriesDeletedNum, nil
+	return nil
 }
 
-*/
+func (g *Group) DeleteEntryByID(id int64) error {
+	entryStart, entryEnd, err := g.EntriesBounds.GetEntry(int64(id) + 1)
+	if err != nil {
+		return err
+	}
+	entry, err := g.GetEntry(entryStart, entryEnd)
+	if err != nil {
+		return err
+	}
+	entryMap := make(map[string]interface{})
+	err = json.Unmarshal(entry, &entryMap)
+	if err != nil {
+		return err
+	}
+	emptyEntry := make([]byte, entryEnd-entryStart)
+	emptyEntry[0] = byte(1)
+	_, err = g.RWMap.WriteAt(emptyEntry, entryStart)
+	if err != nil {
+		return err
+	}
+
+	//delete any index data
+	for _, indexFile := range g.Indexes {
+		vStringified, err := utils.InterfaceToString(entryMap[indexFile.Name])
+		if err != nil {
+			return err
+		}
+		err = indexFile.DeleteID(vStringified, int64(id)-1)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -47,6 +47,9 @@ var commandMap = map[string]map[string]func(*Session, CommandData) (string, erro
 		"entry":   (*Session).InsertEntry,
 		"entries": (*Session).InsertEntries,
 	},
+	"update": {
+		"entry": (*Session).UpdateEntry,
+	},
 }
 
 func NewSession(mainDB *DB) *Session {
@@ -418,5 +421,29 @@ func (s *Session) DeleteEntries(data CommandData) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("%d entries deleted", num), err
+
+}
+
+func (s *Session) UpdateEntry(data CommandData) (string, error) {
+	entry := make(map[string]interface{})
+	err := json.Unmarshal([]byte(data.JsonData), &entry)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := entry["group"]; !exists {
+		return "group is not specified", nil
+	}
+	if _, exists := entry["entry"]; !exists {
+		return "new entry not specified", nil
+	}
+	if _, exists := entry["id"]; !exists {
+		return "id not specified", nil
+	}
+
+	err = s.MainDB.Groups[entry["group"].(string)].UpdateEntry(int64(entry["id"].(float64)), entry["entry"].(map[string]interface{}))
+	if err != nil {
+		return "", err
+	}
+	return "entry updated", err
 
 }
