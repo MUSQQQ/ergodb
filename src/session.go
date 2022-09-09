@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -24,10 +25,10 @@ type CommandData struct {
 
 var commandMap = map[string]map[string]func(*Session, CommandData) (string, error){
 	"delete": {
-		"group": nil,
-		"entry": nil,
-		"user":  (*Session).DeleteUser,
-		"index": (*Session).DeleteIndex,
+		"group":   nil,
+		"user":    (*Session).DeleteUser,
+		"index":   (*Session).DeleteIndex,
+		"entries": (*Session).DeleteEntries,
 	},
 	"login": {
 		"user": (*Session).Login,
@@ -45,6 +46,9 @@ var commandMap = map[string]map[string]func(*Session, CommandData) (string, erro
 	"insert": {
 		"entry":   (*Session).InsertEntry,
 		"entries": (*Session).InsertEntries,
+	},
+	"update": {
+		"entry": (*Session).UpdateEntry,
 	},
 }
 
@@ -258,7 +262,6 @@ func (s *Session) InsertEntry(data CommandData) (string, error) {
 //allows to insert multiple entries at once
 //json data:{"group":"group_name","entries":[{"field1":"value_of_field1","field2":...},{"field1":"value_of_field1","field2":...}...]}
 func (s *Session) InsertEntries(data CommandData) (string, error) {
-	fmt.Println(data.JsonData)
 	entry := make(map[string]interface{})
 	err := json.Unmarshal([]byte(data.JsonData), &entry)
 	if err != nil {
@@ -312,6 +315,9 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 		return "group is not specified", nil
 	}
 
+	timeStart := time.Now().UnixMicro()
+	fmt.Println(timeStart)
+
 	var entryByteArray [][]byte
 	if _, exists := entry["filters"]; !exists {
 		entryByteArray, err = s.MainDB.Groups[entry["group"].(string)].ReadByBatches(nil)
@@ -324,6 +330,9 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 			return "", err
 		}
 	}
+	timeEnd := time.Now().UnixMicro()
+	fmt.Println(timeEnd)
+	fmt.Printf("time elapsed(in microseconds): %d\n", timeEnd-timeStart)
 
 	var result bytes.Buffer
 	err = result.WriteByte(byte('['))
@@ -392,4 +401,49 @@ func (s *Session) DeleteIndex(data CommandData) (string, error) {
 		return "", err
 	}
 	return "index deleted", nil
+}
+
+func (s *Session) DeleteEntries(data CommandData) (string, error) {
+	entry := make(map[string]interface{})
+	err := json.Unmarshal([]byte(data.JsonData), &entry)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := entry["group"]; !exists {
+		return "group is not specified", nil
+	}
+	if _, exists := entry["filters"]; !exists {
+		return "filters not specified", nil
+	}
+
+	num, err := s.MainDB.Groups[entry["group"].(string)].DeleteEntries(entry["filters"].(map[string]interface{}))
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d entries deleted", num), err
+
+}
+
+func (s *Session) UpdateEntry(data CommandData) (string, error) {
+	entry := make(map[string]interface{})
+	err := json.Unmarshal([]byte(data.JsonData), &entry)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := entry["group"]; !exists {
+		return "group is not specified", nil
+	}
+	if _, exists := entry["entry"]; !exists {
+		return "new entry not specified", nil
+	}
+	if _, exists := entry["id"]; !exists {
+		return "id not specified", nil
+	}
+
+	err = s.MainDB.Groups[entry["group"].(string)].UpdateEntry(int64(entry["id"].(float64)), entry["entry"].(map[string]interface{}))
+	if err != nil {
+		return "", err
+	}
+	return "entry updated", err
+
 }
