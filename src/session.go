@@ -219,6 +219,8 @@ func (s *Session) CreateGroup(data CommandData) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	s.MainDB.Lock()
+	defer s.MainDB.Unlock()
 	err = s.MainDB.CreateGroup(groupData)
 	if err != nil {
 		return "", err
@@ -254,6 +256,15 @@ func (s *Session) InsertEntry(data CommandData) (string, error) {
 	if _, exists := entry["group"]; !exists {
 		return "group is not specified", nil
 	}
+	groupStringified, err := utils.InterfaceToString(entry["group"])
+	if err != nil {
+		return "", err
+	}
+	if _, exists := s.MainDB.Groups[groupStringified]; !exists {
+		return "group does not exist", nil
+	}
+	s.MainDB.Groups[groupStringified].Lock()
+	defer s.MainDB.Groups[groupStringified].Unlock()
 	err = s.MainDB.Groups[entry["group"].(string)].InsertEntry(entry["entry"].(map[string]interface{}))
 	if err != nil {
 		return "", err
@@ -272,6 +283,12 @@ func (s *Session) InsertEntries(data CommandData) (string, error) {
 	if _, exists := entry["group"]; !exists {
 		return "group is not specified", nil
 	}
+	groupStringified, err := utils.InterfaceToString(entry["group"])
+	if err != nil {
+		return "", err
+	}
+	s.MainDB.Groups[groupStringified].Lock()
+	defer s.MainDB.Groups[groupStringified].Unlock()
 	var additionalMessage string
 	var schemaFailHappened bool
 	var indexFailHappened bool
@@ -322,7 +339,7 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 
 	var entryByteArray [][]byte
 	if _, exists := entry["filters"]; !exists {
-		entryByteArray, err = s.MainDB.Groups[entry["group"].(string)].ReadByBatches(nil)
+		entryByteArray, err = s.MainDB.Groups[entry["group"].(string)].ReadAll(nil)
 		if err != nil {
 			return "", err
 		}
@@ -378,6 +395,12 @@ func (s *Session) CreateIndex(data CommandData) (string, error) {
 	if _, exists := command["field"]; !exists {
 		return "field is not specified", nil
 	}
+	groupStringified, err := utils.InterfaceToString(command["group"])
+	if err != nil {
+		return "", err
+	}
+	s.MainDB.Groups[groupStringified].Lock()
+	defer s.MainDB.Groups[groupStringified].Unlock()
 	err = s.MainDB.Groups[command["group"]].CreateIndex(command["field"])
 	if err != nil {
 		return "", err
@@ -398,6 +421,12 @@ func (s *Session) DeleteIndex(data CommandData) (string, error) {
 	if _, exists := command["field"]; !exists {
 		return "field is not specified", nil
 	}
+	groupStringified, err := utils.InterfaceToString(command["group"])
+	if err != nil {
+		return "", err
+	}
+	s.MainDB.Groups[groupStringified].Lock()
+	defer s.MainDB.Groups[groupStringified].Unlock()
 	err = s.MainDB.Groups[command["group"]].DeleteIndex(command["field"])
 	if err != nil {
 		return "", err
@@ -418,6 +447,12 @@ func (s *Session) DeleteEntries(data CommandData) (string, error) {
 		return "filters not specified", nil
 	}
 
+	groupStringified, err := utils.InterfaceToString(entry["group"])
+	if err != nil {
+		return "", err
+	}
+	s.MainDB.Groups[groupStringified].Lock()
+	defer s.MainDB.Groups[groupStringified].Unlock()
 	num, err := s.MainDB.Groups[entry["group"].(string)].DeleteEntries(entry["filters"].(map[string]interface{}))
 	if err != nil {
 		return "", err
@@ -442,6 +477,12 @@ func (s *Session) UpdateEntry(data CommandData) (string, error) {
 		return "id not specified", nil
 	}
 
+	groupStringified, err := utils.InterfaceToString(entry["group"])
+	if err != nil {
+		return "", err
+	}
+	s.MainDB.Groups[groupStringified].Lock()
+	defer s.MainDB.Groups[groupStringified].Unlock()
 	err = s.MainDB.Groups[entry["group"].(string)].UpdateEntry(int64(entry["id"].(float64)), entry["entry"].(map[string]interface{}))
 	if err != nil {
 		return "", err

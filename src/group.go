@@ -36,7 +36,7 @@ type Group struct {
 	EntriesBounds *EntriesBoundsMMap     `json:"-"`       // object for reading from entries_bounds file
 	RWMap         *mmap.File             `json:"-"`       // mmap for main data file
 	Schema        map[string]interface{} `json:"schema"`  // read from the schema file, if it's not empty then the group already has some data in it
-	*sync.RWMutex
+	sync.RWMutex
 }
 
 // each entry in this file has fixed size of 8 bytes
@@ -431,7 +431,7 @@ func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 	}
 	//if there werent indexes app can already start readingby batches using normal fields
 	if !indexUsed {
-		return g.ReadByBatches(filters)
+		return g.ReadAll(filters)
 	}
 	//if there were indexes but we already filtered out all possibilities app can return empty array
 	if len(finalIndexedList) == 0 {
@@ -443,7 +443,7 @@ func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 	//iterating over indexed entries and if case there are other filters
 	//we check if just read entry is ok with those other filters
 	for i := 0; i < len(finalIndexedList); i++ {
-		start, end, err := g.EntriesBounds.GetEntry(int64(finalIndexedList[i]) + 1)
+		start, end, err := g.EntriesBounds.GetEntry(int64(finalIndexedList[i]))
 		if err != nil {
 			return nil, err
 		}
@@ -651,44 +651,37 @@ func (g *Group) checkSchemaCorrectness(entry map[string]interface{}) bool {
 	return true
 }
 
-//reads from main data file up to 100 entries
-//if filters map is not nil then all those entries are also filtered
-//otherwise it just reads up to 100 entries from the file
-func (g *Group) ReadByBatches(filters map[string]interface{}) ([][]byte, error) {
-	loopCounter := 0
+//reads from main data file and filters entries if any filters have been passed
+//doesnt use indexes
+func (g *Group) ReadAll(filters map[string]interface{}) ([][]byte, error) {
 	resultEntries := make([][]byte, 0)
-	for {
-		for i := loopCounter*100 + 1; i <= int(g.EntriesBounds.EntriesCount) && i < (loopCounter+1)*100+1; i++ {
-			entryStart, entryEnd, err := g.EntriesBounds.GetEntry(int64(i))
-			if err != nil {
-				return nil, err
-			}
-			entry, err := g.GetEntry(entryStart, entryEnd)
-			if err != nil {
-				return nil, err
-			}
-			//check for deleted entry
-			if entry == nil {
-				continue
-			}
-			if filters == nil {
-				resultEntries = append(resultEntries, entry)
-			} else {
-				entryMap := make(map[string]interface{})
-				err = json.Unmarshal(entry, &entryMap)
-				if err != nil {
-					return nil, err
-				}
-				if utils.FilterMap(entryMap, filters) {
-					resultEntries = append(resultEntries, entry)
-				}
-			}
+	for i := 1; i <= int(g.EntriesBounds.EntriesCount); i++ {
+		entryStart, entryEnd, err := g.EntriesBounds.GetEntry(int64(i))
+		if err != nil {
+			return nil, err
 		}
-		loopCounter++
-		if (loopCounter)*100 > int(g.EntriesBounds.EntriesCount) {
-			break
+		entry, err := g.GetEntry(entryStart, entryEnd)
+		if err != nil {
+			return nil, err
+		}
+		//check for deleted entry
+		if entry == nil {
+			continue
+		}
+		if filters == nil {
+			resultEntries = append(resultEntries, entry)
+		} else {
+			entryMap := make(map[string]interface{})
+			err = json.Unmarshal(entry, &entryMap)
+			if err != nil {
+				return nil, err
+			}
+			if utils.FilterMap(entryMap, filters) {
+				resultEntries = append(resultEntries, entry)
+			}
 		}
 	}
+
 	return resultEntries, nil
 }
 

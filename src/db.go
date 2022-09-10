@@ -19,6 +19,7 @@ type DB struct {
 	Path   string            // path relative to the binary file
 	Groups map[string]*Group // map of groups in database (keys are the names of thosse groups)
 	Config *DBConfig         // Special config contained in a seprate file in main db directory (db_config.json)
+	sync.Mutex
 }
 
 type DBConfig struct {
