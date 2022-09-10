@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"ergodb/utils"
 	"errors"
 	"fmt"
 	"strings"
@@ -42,6 +43,7 @@ var commandMap = map[string]map[string]func(*Session, CommandData) (string, erro
 		"users":   (*Session).GetUsers,
 		"groups":  (*Session).GetGroups,
 		"entries": (*Session).GetEntries,
+		"group":   (*Session).GetGroup,
 	},
 	"insert": {
 		"entry":   (*Session).InsertEntry,
@@ -446,4 +448,36 @@ func (s *Session) UpdateEntry(data CommandData) (string, error) {
 	}
 	return "entry updated", err
 
+}
+
+//returns all groups, their schemas and indexes
+func (s *Session) GetGroup(data CommandData) (string, error) {
+	name := make(map[string]interface{})
+	err := json.Unmarshal([]byte(data.JsonData), &name)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := name["name"]; !exists {
+		return "group name is not specified", nil
+	}
+
+	nameStringigified, err := utils.InterfaceToString(name["name"])
+	if err != nil {
+		return "", err
+	}
+	if group, exists := s.MainDB.Groups[nameStringigified]; exists {
+		groupBytes, err := json.Marshal(group)
+		if err != nil {
+			return "", err
+		}
+
+		var result bytes.Buffer
+		err = json.Indent(&result, groupBytes, "", "\t")
+		if err != nil {
+			return "", err
+		}
+		return result.String(), nil
+	}
+
+	return "group not found", nil
 }
