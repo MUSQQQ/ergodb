@@ -49,6 +49,24 @@ func InterfaceToString(val interface{}) (string, error) {
 func FilterMap(entry, filters map[string]interface{}) bool {
 	for k, v := range filters {
 		value, exists := entry[k]
+		entryValueStringified, err := InterfaceToString(value)
+		if err != nil {
+			return false
+		}
+		if reflect.TypeOf(v).Kind() == reflect.Map {
+			valueStringified, err := InterfaceToString(v.(map[string]interface{})["value"])
+			if err != nil {
+				return false
+			}
+			signStringified, err := InterfaceToString(v.(map[string]interface{})["sign"])
+			if err != nil {
+				return false
+			}
+			if isToKeep, err := IsEntryToKeep(entryValueStringified, valueStringified, signStringified); err != nil || !isToKeep {
+				return false
+			}
+			continue
+		}
 		if !exists {
 			return false
 		}
@@ -60,34 +78,34 @@ func FilterMap(entry, filters map[string]interface{}) bool {
 }
 
 //method used in richer filtering of indexed fields
-func IsEntryToKeep(fileName, value, sign string) (bool, error) {
+func IsEntryToKeep(entryValue, value, sign string) (bool, error) {
 	switch sign {
 	case "=":
-		return fileName == value, nil
+		return entryValue == value, nil
 	case "!":
-		return fileName != value, nil
+		return entryValue != value, nil
 	case "<":
-		return fileName < value, nil
+		return entryValue < value, nil
 	case ">":
-		return fileName > value, nil
+		return entryValue > value, nil
 	case "<=":
-		return fileName <= value, nil
+		return entryValue <= value, nil
 	case ">=":
-		return fileName >= value, nil
+		return entryValue >= value, nil
 	case "%=":
-		if len(fileName) >= len(value) {
-			return fileName[len(fileName)-len(value):] == value, nil
+		if len(entryValue) >= len(value) {
+			return entryValue[len(entryValue)-len(value):] == value, nil
 		} else {
 			return false, nil
 		}
 	case "=%":
-		if len(fileName) >= len(value) {
-			return fileName[:len(value)] == value, nil
+		if len(entryValue) >= len(value) {
+			return entryValue[:len(value)] == value, nil
 		} else {
 			return false, nil
 		}
 	case "%=%":
-		return strings.Contains(fileName, value), nil
+		return strings.Contains(entryValue, value), nil
 	default:
 		return false, errors.New("wrong comparator")
 

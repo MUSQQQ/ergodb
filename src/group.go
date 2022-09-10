@@ -406,7 +406,7 @@ func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 	//first checks if indexes exist, if so method reads them and filters with other
 	//previously read indexes
 	for k, v := range filters {
-		if g.doesIndexExist(k) {
+		if g.doesIndexExist(k) && reflect.TypeOf(v).Kind() != reflect.Map {
 			valueStringified, err := utils.InterfaceToString(v)
 			if err != nil {
 				return nil, err
