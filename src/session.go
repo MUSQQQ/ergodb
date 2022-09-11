@@ -335,8 +335,7 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 		return "group is not specified", nil
 	}
 
-	timeStart := time.Now().UnixMicro()
-	fmt.Println(timeStart)
+	timeStart := time.Now().UnixMilli()
 
 	var entryByteArray [][]byte
 	if _, exists := entry["filters"]; !exists {
@@ -350,9 +349,8 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 			return "", err
 		}
 	}
-	timeEnd := time.Now().UnixMicro()
-	fmt.Println(timeEnd)
-	fmt.Printf("time elapsed(in microseconds): %d\n", timeEnd-timeStart)
+	timeEnd := time.Now().UnixMilli()
+	fmt.Printf("time elapsed(in milliseconds): %d\n", timeEnd-timeStart)
 
 	var result bytes.Buffer
 	err = result.WriteByte(byte('['))

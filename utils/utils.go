@@ -54,15 +54,52 @@ func FilterMap(entry, filters map[string]interface{}) bool {
 			return false
 		}
 		if reflect.TypeOf(v).Kind() == reflect.Map {
-			valueStringified, err := InterfaceToString(v.(map[string]interface{})["value"])
-			if err != nil {
+			var valuesSlice []interface{}
+			var signsSlice []interface{}
+			if reflect.TypeOf(v.(map[string]interface{})["value"]).Kind() == reflect.Slice {
+				valuesSlice = v.(map[string]interface{})["value"].([]interface{})
+				signsSlice = v.(map[string]interface{})["sign"].([]interface{})
+			} else {
+				valuesSlice = []interface{}{v.(map[string]interface{})["value"]}
+				signsSlice = []interface{}{v.(map[string]interface{})["sign"]}
+			}
+			if len(valuesSlice) != len(signsSlice) {
 				return false
 			}
-			signStringified, err := InterfaceToString(v.(map[string]interface{})["sign"])
-			if err != nil {
-				return false
+
+			//depending if the user uses 'OR' or 'AND' this counter keeps track how many times entry has been accepted
+			//and after looop ends its decided based on it whether the entry should be returned
+			keepCounter := 0
+			for i := range valuesSlice {
+				valueStringified, err := InterfaceToString(valuesSlice[i])
+				if err != nil {
+					return false
+				}
+				signStringified, err := InterfaceToString(signsSlice[i])
+				if err != nil {
+					return false
+				}
+				isToKeep, err := IsEntryToKeep(entryValueStringified, valueStringified, signStringified)
+				if err != nil {
+					return false
+				}
+				if isToKeep {
+					keepCounter++
+				}
 			}
-			if isToKeep, err := IsEntryToKeep(entryValueStringified, valueStringified, signStringified); err != nil || !isToKeep {
+			if logic, exists := v.(map[string]interface{})["logic"]; exists {
+				logicStringified, err := InterfaceToString(logic)
+				if err != nil {
+					return false
+				}
+				if strings.ToLower(logicStringified) == "or" {
+					if keepCounter == 0 {
+						return false
+					}
+					continue
+				}
+			}
+			if keepCounter != len(valuesSlice) {
 				return false
 			}
 			continue
