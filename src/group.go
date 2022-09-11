@@ -938,3 +938,13 @@ func (g *Group) DeleteEntryByID(id int64) error {
 	}
 	return nil
 }
+
+func (g *Group) DeleteItself() error {
+	err := os.RemoveAll(filepath.Join(g.DB.Path, g.Name))
+	if err != nil {
+		return err
+	}
+
+	delete(g.DB.Groups, g.Name)
+	return nil
+}

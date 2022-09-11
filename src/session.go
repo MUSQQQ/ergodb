@@ -26,10 +26,10 @@ type CommandData struct {
 
 var commandMap = map[string]map[string]func(*Session, CommandData) (string, error){
 	"delete": {
-		"group":   nil,
 		"user":    (*Session).DeleteUser,
 		"index":   (*Session).DeleteIndex,
 		"entries": (*Session).DeleteEntries,
+		"group":   (*Session).DeleteGroup,
 	},
 	"login": {
 		"user": (*Session).Login,
@@ -518,6 +518,35 @@ func (s *Session) GetGroup(data CommandData) (string, error) {
 			return "", err
 		}
 		return result.String(), nil
+	}
+
+	return "group not found", nil
+}
+
+func (s *Session) DeleteGroup(data CommandData) (string, error) {
+	name := make(map[string]interface{})
+	err := json.Unmarshal([]byte(data.JsonData), &name)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := name["name"]; !exists {
+		return "group name is not specified", nil
+	}
+
+	nameStringigified, err := utils.InterfaceToString(name["name"])
+	if err != nil {
+		return "", err
+	}
+	if group, exists := s.MainDB.Groups[nameStringigified]; exists {
+		s.MainDB.Lock()
+		defer s.MainDB.Unlock()
+		group.Lock()
+		defer group.Unlock()
+		err := group.DeleteItself()
+		if err != nil {
+			return "", err
+		}
+		return "group deleted", nil
 	}
 
 	return "group not found", nil
