@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -89,7 +88,7 @@ func (db *DB) CreateGroup(group *Group) error {
 	}
 	defer entriesBoundsFile.Close()
 	//enlarges it to 1MB
-	if err := entriesBoundsFile.Truncate(1 * 1024 * 1024); err != nil {
+	if err := entriesBoundsFile.Truncate(5 * 1024 * 1024); err != nil {
 		log.Print(err)
 		return err
 	}
@@ -170,7 +169,7 @@ func (e *EntriesBoundsMMap) InsertEntry(end int64) error {
 }
 
 //inserts entry to main data file and corresponding data to other files
-func (g *Group) InsertEntry(entry map[string]interface{}) error {
+func (g *Group) InsertEntry(entry map[string]interface{}) (int64, error) {
 	//checks last used space in main data file
 	lastUsedByte := g.EntriesBounds.LastUsedByte()
 
@@ -179,24 +178,24 @@ func (g *Group) InsertEntry(entry map[string]interface{}) error {
 	if lastUsedByte == 0 {
 		err := g.createSchema(entry)
 		if err != nil {
-			return err
+			return 0, err
 		}
 	} else {
 		if !g.checkSchemaCorrectness(entry) {
-			return schemaCheckFailedError
+			return 0, schemaCheckFailedError
 		}
 	}
 
 	entryByteArray, err := json.Marshal(entry)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	lastEntryByte := int64(0)
 	if g.EntriesBounds.EntriesCount > 0 {
 		_, lastEntryByte, err = g.EntriesBounds.GetEntry(g.EntriesBounds.EntriesCount)
 		if err != nil {
-			return err
+			return 0, err
 		}
 	}
 
@@ -204,24 +203,25 @@ func (g *Group) InsertEntry(entry map[string]interface{}) error {
 	fmt.Println(lastEntryByte)
 
 	if int64(g.RWMap.Len())-lastEntryByte < 1*1024*1024 {
+		log.Printf("%s entries file truncation started\n", g.Name)
 		f, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "entries"), os.O_WRONLY, 0777)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		defer f.Close()
 		err = f.Truncate(int64(g.RWMap.Len()) + 100*1024*1024)
 		if err != nil {
-			return err
+			return 0, err
 		}
 
 		err = g.RWMap.Close()
 		if err != nil {
-			return err
+			return 0, err
 		}
 
 		newRWMap, err := mmap.OpenFile(filepath.Join(g.DB.Path, g.Name, "entries"), mmap.Read|mmap.Write)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		g.RWMap = newRWMap
 	}
@@ -231,32 +231,31 @@ func (g *Group) InsertEntry(entry map[string]interface{}) error {
 	//knowledge about actual entries size which would disable ability to read them properly
 	entrySize, err := g.RWMap.WriteAt(entryByteArray, lastUsedByte)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	//check if theres a need to truncate entries_bounds file
 
 	if int64(g.EntriesBounds.RWMap.Len())-g.EntriesBounds.EntriesCount*8 < 128 {
+		log.Printf("%s entries_bounds file truncation started\n", g.Name)
 		f, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "entries_bounds"), os.O_WRONLY, 0777)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		defer f.Close()
-		fmt.Println("truncation started")
-		fmt.Println(g.EntriesBounds.RWMap.Len() + 1*1024*1024)
-		err = f.Truncate(int64(g.EntriesBounds.RWMap.Len()) + 1*1024*1024)
+		err = f.Truncate(int64(g.EntriesBounds.RWMap.Len()) + 5*1024*1024)
 		if err != nil {
-			return err
+			return 0, err
 		}
 
 		err = g.EntriesBounds.RWMap.Close()
 		if err != nil {
-			return err
+			return 0, err
 		}
 
 		newRWMap, err := mmap.OpenFile(filepath.Join(g.DB.Path, g.Name, "entries_bounds"), mmap.Read|mmap.Write)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		g.EntriesBounds.RWMap = newRWMap
 	}
@@ -264,16 +263,16 @@ func (g *Group) InsertEntry(entry map[string]interface{}) error {
 	//inserts data to entries_bounds
 	err = g.EntriesBounds.InsertEntry(lastUsedByte + 1 + int64(entrySize) + EntryLeewaySize)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	//if theres and error while updating indexes ergodb can inform user
 	//so they can remove indexes and create them again
 	err = g.UpdateIndexes(entry, g.EntriesBounds.EntriesCount)
 	if err != nil {
-		return indexUpdateFailedError
+		return 0, indexUpdateFailedError
 	}
-	return nil
+	return g.EntriesBounds.EntriesCount, nil
 }
 
 //reads last used byte number from the main data file (entries)
@@ -481,77 +480,6 @@ func (g *Group) doesIndexExist(key string) bool {
 		}
 	}
 	return false
-}
-
-//reads all IDs from a specific index file into an array
-func (g *Group) getIndexedList(key string, value interface{}) ([]int, error) {
-	//if user specified any comparator then app reads all index's values
-	//and compares them with received value
-	//otherwise, app treats it just as an == search
-	if reflect.TypeOf(value).Kind() == reflect.Map {
-		valueStringified, err := utils.InterfaceToString(value.(map[string]interface{})["value"])
-		if err != nil {
-			return nil, err
-		}
-		signStringified, err := utils.InterfaceToString(value.(map[string]interface{})["sign"])
-		if err != nil {
-			return nil, err
-		}
-		valueStringified = strings.ToLower(valueStringified)
-		valueStringified = strings.Replace(valueStringified, " ", "_", -1)
-
-		files, err := os.ReadDir(filepath.Join(g.DB.Path, g.Name, "indexes", key))
-		if err != nil {
-			return nil, err
-		}
-
-		IDs := make([]int, 0)
-		for _, file := range files {
-			fileContent, err := os.ReadFile(filepath.Join(g.DB.Path, g.Name, "indexes", key, file.Name()))
-			if err != nil {
-				return nil, err
-			}
-			IDsStringified := strings.Split(string(fileContent), ";")
-			shouldRead, err := utils.IsEntryToKeep(file.Name(), valueStringified, signStringified)
-			if err != nil {
-				return nil, err
-			}
-			if shouldRead {
-				for i := 0; i < len(IDsStringified)-1; i++ {
-					IDIntified, err := strconv.Atoi(IDsStringified[i])
-					if err != nil {
-						return nil, err
-					}
-					IDs = append(IDs, IDIntified)
-				}
-			}
-
-		}
-		return IDs, nil
-
-	}
-	valueStringified, err := utils.InterfaceToString(value)
-	if err != nil {
-		return nil, err
-	}
-	valueStringified = strings.ToLower(valueStringified)
-	valueStringified = strings.Replace(valueStringified, " ", "_", -1)
-	fileContent, err := os.ReadFile(filepath.Join(g.DB.Path, g.Name, "indexes", key, valueStringified))
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	IDsStringified := strings.Split(string(fileContent), ";")
-	IDs := make([]int, len(IDsStringified)-1)
-	for i := 0; i < len(IDs); i++ {
-		IDs[i], err = strconv.Atoi(IDsStringified[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return IDs, nil
 }
 
 //Reads entries bounds from entries_bounds file
@@ -854,7 +782,7 @@ func (g *Group) UpdateEntry(id int64, updatedEntry map[string]interface{}) error
 	}
 
 	if int(entryEnd-entryStart) < len(updatedEntryBytes) {
-		err = g.InsertEntry(updatedEntry)
+		_, err = g.InsertEntry(updatedEntry)
 		if err != nil {
 			return err
 		}
@@ -947,4 +875,19 @@ func (g *Group) DeleteItself() error {
 
 	delete(g.DB.Groups, g.Name)
 	return nil
+}
+
+func (g *Group) GetEntryByID(id float64) ([]byte, error) {
+	if int64(id) < 1 || int64(id) > g.EntriesBounds.EntriesCount {
+		return nil, errors.New("wrong id")
+	}
+	entryStart, entryEnd, err := g.EntriesBounds.GetEntry(int64(id))
+	if err != nil {
+		return nil, err
+	}
+	entry, err := g.GetEntry(entryStart, entryEnd)
+	if err != nil {
+		return nil, err
+	}
+	return entry, nil
 }

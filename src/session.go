@@ -44,6 +44,7 @@ var commandMap = map[string]map[string]func(*Session, CommandData) (string, erro
 		"groups":  (*Session).GetGroups,
 		"entries": (*Session).GetEntries,
 		"group":   (*Session).GetGroup,
+		"entry":   (*Session).GetEntry,
 	},
 	"insert": {
 		"entry":   (*Session).InsertEntry,
@@ -265,11 +266,11 @@ func (s *Session) InsertEntry(data CommandData) (string, error) {
 	}
 	s.MainDB.Groups[groupStringified].Lock()
 	defer s.MainDB.Groups[groupStringified].Unlock()
-	err = s.MainDB.Groups[entry["group"].(string)].InsertEntry(entry["entry"].(map[string]interface{}))
+	id, err := s.MainDB.Groups[entry["group"].(string)].InsertEntry(entry["entry"].(map[string]interface{}))
 	if err != nil {
 		return "", err
 	}
-	return "entry added", nil
+	return fmt.Sprintf("entry added, id: %d", id), nil
 }
 
 //allows to insert multiple entries at once
@@ -293,7 +294,7 @@ func (s *Session) InsertEntries(data CommandData) (string, error) {
 	var schemaFailHappened bool
 	var indexFailHappened bool
 	for _, each := range entry["entries"].([]interface{}) {
-		err = s.MainDB.Groups[entry["group"].(string)].InsertEntry(each.(map[string]interface{}))
+		_, err = s.MainDB.Groups[entry["group"].(string)].InsertEntry(each.(map[string]interface{}))
 		if err != nil {
 			switch err {
 			//it may be possible that only some out of many entries are corrupted
@@ -550,4 +551,42 @@ func (s *Session) DeleteGroup(data CommandData) (string, error) {
 	}
 
 	return "group not found", nil
+}
+
+func (s *Session) GetEntry(data CommandData) (string, error) {
+	entry := make(map[string]interface{})
+	err := json.Unmarshal([]byte(data.JsonData), &entry)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := entry["group"]; !exists {
+		return "group is not specified", nil
+	}
+	if _, exists := entry["id"]; !exists {
+		return "id is not specified", nil
+	}
+
+	timeStart := time.Now().UnixMicro()
+	fmt.Println(timeStart)
+
+	var entryByteArray []byte
+	entryByteArray, err = s.MainDB.Groups[entry["group"].(string)].GetEntryByID(entry["id"].(float64))
+	if err != nil {
+		return "", err
+	}
+
+	timeEnd := time.Now().UnixMicro()
+	fmt.Println(timeEnd)
+	fmt.Printf("time elapsed(in microseconds): %d\n", timeEnd-timeStart)
+
+	var result bytes.Buffer
+	if err != nil {
+		return "", err
+	}
+	err = json.Indent(&result, entryByteArray, "", "\t")
+	if err != nil {
+		return "", err
+	}
+
+	return result.String(), nil
 }
