@@ -7,12 +7,14 @@ import (
 	"ergodb/utils"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/go-mmap/mmap"
 )
@@ -536,8 +538,8 @@ func (g *Group) GetEntry(start, end int64) ([]byte, error) {
 //from the first entry to the group and fills them with nulls
 func (g *Group) createSchema(entry map[string]interface{}) error {
 	schemaEntry := make(map[string]interface{}, 0)
-	for k := range entry {
-		schemaEntry[k] = nil
+	for k, v := range entry {
+		schemaEntry[k] = utils.InterfaceToSchema(v)
 	}
 
 	f, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "schema"), os.O_CREATE|os.O_WRONLY, 0777)
@@ -560,19 +562,12 @@ func (g *Group) createSchema(entry map[string]interface{}) error {
 //checks if entry has all fields from schema present
 //they can be null but the have to be explicitly defined
 func (g *Group) checkSchemaCorrectness(entry map[string]interface{}) bool {
-	checkMap := make(map[string]bool)
-	for schemaKey := range g.Schema {
-		checkMap[schemaKey] = false
-	}
-	for entryKey := range entry {
-		if _, exists := checkMap[entryKey]; !exists {
+	for entryKey, entryValue := range entry {
+		schemaValue, exists := g.Schema[entryKey]
+		if !exists {
 			return false
 		}
-		checkMap[entryKey] = true
-	}
-
-	for _, checkValue := range checkMap {
-		if !checkValue {
+		if entryValue != nil && schemaValue != nil && utils.InterfaceToSchema(entryValue) != utils.InterfaceToSchema(schemaValue) {
 			return false
 		}
 	}
@@ -890,4 +885,48 @@ func (g *Group) GetEntryByID(id float64) ([]byte, error) {
 		return nil, err
 	}
 	return entry, nil
+}
+
+func (g *Group) CreateBackup() (string, error) {
+	timeNow := time.Now().Unix()
+	err := os.MkdirAll(filepath.Join("backups", g.Name, fmt.Sprintf("%d", timeNow)), 0777)
+	if err != nil {
+		return "", err
+	}
+
+	entriesFile, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "entries"), os.O_RDONLY, 0777)
+	if err != nil {
+		return "", err
+	}
+	defer entriesFile.Close()
+
+	entriesBoundsFile, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "entries_bounds"), os.O_RDONLY, 0777)
+	if err != nil {
+		return "", err
+	}
+	defer entriesBoundsFile.Close()
+
+	newEntriesFile, err := os.OpenFile(filepath.Join("backups", g.Name, fmt.Sprintf("%d", timeNow), "entries"), os.O_CREATE|os.O_RDWR, 0777)
+	if err != nil {
+		return "", err
+	}
+	defer newEntriesFile.Close()
+
+	newEntriesBoundsFile, err := os.OpenFile(filepath.Join("backups", g.Name, fmt.Sprintf("%d", timeNow), "entries_bounds"), os.O_CREATE|os.O_RDWR, 0777)
+	if err != nil {
+		return "", err
+	}
+	defer newEntriesBoundsFile.Close()
+
+	_, err = io.Copy(newEntriesFile, entriesFile)
+	if err != nil {
+		return "", err
+	}
+
+	_, err = io.Copy(newEntriesBoundsFile, entriesBoundsFile)
+	if err != nil {
+		return "", err
+	}
+
+	return fmt.Sprintf("backup created: %s", filepath.Join("backups", g.Name, fmt.Sprintf("%d", timeNow))), nil
 }

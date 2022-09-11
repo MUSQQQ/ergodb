@@ -156,3 +156,21 @@ func (db *DB) LoadGroups() error {
 	}
 	return nil
 }
+
+func (db *DB) CreateBackup() error {
+	files, err := os.ReadDir(db.Path)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if file.IsDir() {
+			db.Groups[file.Name()].Lock()
+			defer db.Groups[file.Name()].Unlock()
+			_, err = db.Groups[file.Name()].CreateBackup()
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

@@ -35,9 +35,10 @@ var commandMap = map[string]map[string]func(*Session, CommandData) (string, erro
 		"user": (*Session).Login,
 	},
 	"create": {
-		"user":  (*Session).CreateUser,
-		"group": (*Session).CreateGroup,
-		"index": (*Session).CreateIndex,
+		"user":   (*Session).CreateUser,
+		"group":  (*Session).CreateGroup,
+		"index":  (*Session).CreateIndex,
+		"backup": (*Session).CreateBackup,
 	},
 	"get": {
 		"users":   (*Session).GetUsers,
@@ -587,4 +588,28 @@ func (s *Session) GetEntry(data CommandData) (string, error) {
 	}
 
 	return result.String(), nil
+}
+
+func (s *Session) CreateBackup(data CommandData) (string, error) {
+	entry := make(map[string]interface{})
+	err := json.Unmarshal([]byte(data.JsonData), &entry)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := entry["group"]; !exists {
+		err = s.MainDB.CreateBackup()
+		if err != nil {
+			return "", err
+		}
+		return "backups for all groups created", err
+	}
+	groupName, err := utils.InterfaceToString(entry["group"])
+	if err != nil {
+		return "", err
+	}
+	msg, err := s.MainDB.Groups[groupName].CreateBackup()
+	if err != nil {
+		return "", err
+	}
+	return msg, nil
 }

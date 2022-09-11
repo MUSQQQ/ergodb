@@ -148,3 +148,20 @@ func IsEntryToKeep(entryValue, value, sign string) (bool, error) {
 
 	}
 }
+
+func InterfaceToSchema(v interface{}) string {
+	switch reflect.TypeOf(v).Kind() {
+	case reflect.String:
+		return "string"
+	case reflect.Float64:
+		return "number"
+	case reflect.Map:
+		return "object"
+	case reflect.Slice:
+		return "array"
+	case reflect.Bool:
+		return "boolean"
+	default:
+		return "null"
+	}
+}
