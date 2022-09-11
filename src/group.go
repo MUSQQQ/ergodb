@@ -797,7 +797,7 @@ func (g *Group) DeleteEntries(filters map[string]interface{}) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if !utils.IsEntryOkWithFilters(entryMap, filters) {
+		if !utils.FilterMap(entryMap, filters) {
 			continue
 		}
 		//fill first byte of an entry with an empty entry mark and fill the rest with nothingness

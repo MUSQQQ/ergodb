@@ -111,12 +111,3 @@ func IsEntryToKeep(entryValue, value, sign string) (bool, error) {
 
 	}
 }
-
-func IsEntryOkWithFilters(entry, filters map[string]interface{}) bool {
-	for filterKey, filterValue := range filters {
-		if entry[filterKey] != filterValue {
-			return false
-		}
-	}
-	return true
-}
