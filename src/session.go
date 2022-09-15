@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"ergodb/utils"
 	"errors"
 	"fmt"
 	"strings"
@@ -25,23 +26,26 @@ type CommandData struct {
 
 var commandMap = map[string]map[string]func(*Session, CommandData) (string, error){
 	"delete": {
-		"group":   nil,
 		"user":    (*Session).DeleteUser,
 		"index":   (*Session).DeleteIndex,
 		"entries": (*Session).DeleteEntries,
+		"group":   (*Session).DeleteGroup,
 	},
 	"login": {
 		"user": (*Session).Login,
 	},
 	"create": {
-		"user":  (*Session).CreateUser,
-		"group": (*Session).CreateGroup,
-		"index": (*Session).CreateIndex,
+		"user":   (*Session).CreateUser,
+		"group":  (*Session).CreateGroup,
+		"index":  (*Session).CreateIndex,
+		"backup": (*Session).CreateBackup,
 	},
 	"get": {
 		"users":   (*Session).GetUsers,
 		"groups":  (*Session).GetGroups,
 		"entries": (*Session).GetEntries,
+		"group":   (*Session).GetGroup,
+		"entry":   (*Session).GetEntry,
 	},
 	"insert": {
 		"entry":   (*Session).InsertEntry,
@@ -217,6 +221,8 @@ func (s *Session) CreateGroup(data CommandData) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	s.MainDB.Lock()
+	defer s.MainDB.Unlock()
 	err = s.MainDB.CreateGroup(groupData)
 	if err != nil {
 		return "", err
@@ -252,11 +258,20 @@ func (s *Session) InsertEntry(data CommandData) (string, error) {
 	if _, exists := entry["group"]; !exists {
 		return "group is not specified", nil
 	}
-	err = s.MainDB.Groups[entry["group"].(string)].InsertEntry(entry["entry"].(map[string]interface{}))
+	groupStringified, err := utils.InterfaceToString(entry["group"])
 	if err != nil {
 		return "", err
 	}
-	return "entry added", nil
+	if _, exists := s.MainDB.Groups[groupStringified]; !exists {
+		return "group does not exist", nil
+	}
+	s.MainDB.Groups[groupStringified].Lock()
+	defer s.MainDB.Groups[groupStringified].Unlock()
+	id, err := s.MainDB.Groups[entry["group"].(string)].InsertEntry(entry["entry"].(map[string]interface{}))
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("entry added, id: %d", id), nil
 }
 
 //allows to insert multiple entries at once
@@ -270,11 +285,17 @@ func (s *Session) InsertEntries(data CommandData) (string, error) {
 	if _, exists := entry["group"]; !exists {
 		return "group is not specified", nil
 	}
+	groupStringified, err := utils.InterfaceToString(entry["group"])
+	if err != nil {
+		return "", err
+	}
+	s.MainDB.Groups[groupStringified].Lock()
+	defer s.MainDB.Groups[groupStringified].Unlock()
 	var additionalMessage string
 	var schemaFailHappened bool
 	var indexFailHappened bool
 	for _, each := range entry["entries"].([]interface{}) {
-		err = s.MainDB.Groups[entry["group"].(string)].InsertEntry(each.(map[string]interface{}))
+		_, err = s.MainDB.Groups[entry["group"].(string)].InsertEntry(each.(map[string]interface{}))
 		if err != nil {
 			switch err {
 			//it may be possible that only some out of many entries are corrupted
@@ -315,12 +336,11 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 		return "group is not specified", nil
 	}
 
-	timeStart := time.Now().UnixMicro()
-	fmt.Println(timeStart)
+	timeStart := time.Now().UnixMilli()
 
 	var entryByteArray [][]byte
 	if _, exists := entry["filters"]; !exists {
-		entryByteArray, err = s.MainDB.Groups[entry["group"].(string)].ReadByBatches(nil)
+		entryByteArray, err = s.MainDB.Groups[entry["group"].(string)].ReadAll(nil)
 		if err != nil {
 			return "", err
 		}
@@ -330,9 +350,8 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 			return "", err
 		}
 	}
-	timeEnd := time.Now().UnixMicro()
-	fmt.Println(timeEnd)
-	fmt.Printf("time elapsed(in microseconds): %d\n", timeEnd-timeStart)
+	timeEnd := time.Now().UnixMilli()
+	fmt.Printf("time elapsed(in milliseconds): %d\n", timeEnd-timeStart)
 
 	var result bytes.Buffer
 	err = result.WriteByte(byte('['))
@@ -376,6 +395,12 @@ func (s *Session) CreateIndex(data CommandData) (string, error) {
 	if _, exists := command["field"]; !exists {
 		return "field is not specified", nil
 	}
+	groupStringified, err := utils.InterfaceToString(command["group"])
+	if err != nil {
+		return "", err
+	}
+	s.MainDB.Groups[groupStringified].Lock()
+	defer s.MainDB.Groups[groupStringified].Unlock()
 	err = s.MainDB.Groups[command["group"]].CreateIndex(command["field"])
 	if err != nil {
 		return "", err
@@ -396,6 +421,12 @@ func (s *Session) DeleteIndex(data CommandData) (string, error) {
 	if _, exists := command["field"]; !exists {
 		return "field is not specified", nil
 	}
+	groupStringified, err := utils.InterfaceToString(command["group"])
+	if err != nil {
+		return "", err
+	}
+	s.MainDB.Groups[groupStringified].Lock()
+	defer s.MainDB.Groups[groupStringified].Unlock()
 	err = s.MainDB.Groups[command["group"]].DeleteIndex(command["field"])
 	if err != nil {
 		return "", err
@@ -416,6 +447,12 @@ func (s *Session) DeleteEntries(data CommandData) (string, error) {
 		return "filters not specified", nil
 	}
 
+	groupStringified, err := utils.InterfaceToString(entry["group"])
+	if err != nil {
+		return "", err
+	}
+	s.MainDB.Groups[groupStringified].Lock()
+	defer s.MainDB.Groups[groupStringified].Unlock()
 	num, err := s.MainDB.Groups[entry["group"].(string)].DeleteEntries(entry["filters"].(map[string]interface{}))
 	if err != nil {
 		return "", err
@@ -440,10 +477,139 @@ func (s *Session) UpdateEntry(data CommandData) (string, error) {
 		return "id not specified", nil
 	}
 
+	groupStringified, err := utils.InterfaceToString(entry["group"])
+	if err != nil {
+		return "", err
+	}
+	s.MainDB.Groups[groupStringified].Lock()
+	defer s.MainDB.Groups[groupStringified].Unlock()
 	err = s.MainDB.Groups[entry["group"].(string)].UpdateEntry(int64(entry["id"].(float64)), entry["entry"].(map[string]interface{}))
 	if err != nil {
 		return "", err
 	}
 	return "entry updated", err
 
+}
+
+//returns all groups, their schemas and indexes
+func (s *Session) GetGroup(data CommandData) (string, error) {
+	name := make(map[string]interface{})
+	err := json.Unmarshal([]byte(data.JsonData), &name)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := name["name"]; !exists {
+		return "group name is not specified", nil
+	}
+
+	nameStringigified, err := utils.InterfaceToString(name["name"])
+	if err != nil {
+		return "", err
+	}
+	if group, exists := s.MainDB.Groups[nameStringigified]; exists {
+		groupBytes, err := json.Marshal(group)
+		if err != nil {
+			return "", err
+		}
+
+		var result bytes.Buffer
+		err = json.Indent(&result, groupBytes, "", "\t")
+		if err != nil {
+			return "", err
+		}
+		return result.String(), nil
+	}
+
+	return "group not found", nil
+}
+
+func (s *Session) DeleteGroup(data CommandData) (string, error) {
+	name := make(map[string]interface{})
+	err := json.Unmarshal([]byte(data.JsonData), &name)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := name["name"]; !exists {
+		return "group name is not specified", nil
+	}
+
+	nameStringigified, err := utils.InterfaceToString(name["name"])
+	if err != nil {
+		return "", err
+	}
+	if group, exists := s.MainDB.Groups[nameStringigified]; exists {
+		s.MainDB.Lock()
+		defer s.MainDB.Unlock()
+		group.Lock()
+		defer group.Unlock()
+		err := group.DeleteItself()
+		if err != nil {
+			return "", err
+		}
+		return "group deleted", nil
+	}
+
+	return "group not found", nil
+}
+
+func (s *Session) GetEntry(data CommandData) (string, error) {
+	entry := make(map[string]interface{})
+	err := json.Unmarshal([]byte(data.JsonData), &entry)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := entry["group"]; !exists {
+		return "group is not specified", nil
+	}
+	if _, exists := entry["id"]; !exists {
+		return "id is not specified", nil
+	}
+
+	timeStart := time.Now().UnixMicro()
+	fmt.Println(timeStart)
+
+	var entryByteArray []byte
+	entryByteArray, err = s.MainDB.Groups[entry["group"].(string)].GetEntryByID(entry["id"].(float64))
+	if err != nil {
+		return "", err
+	}
+
+	timeEnd := time.Now().UnixMicro()
+	fmt.Println(timeEnd)
+	fmt.Printf("time elapsed(in microseconds): %d\n", timeEnd-timeStart)
+
+	var result bytes.Buffer
+	if err != nil {
+		return "", err
+	}
+	err = json.Indent(&result, entryByteArray, "", "\t")
+	if err != nil {
+		return "", err
+	}
+
+	return result.String(), nil
+}
+
+func (s *Session) CreateBackup(data CommandData) (string, error) {
+	entry := make(map[string]interface{})
+	err := json.Unmarshal([]byte(data.JsonData), &entry)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := entry["group"]; !exists {
+		err = s.MainDB.CreateBackup()
+		if err != nil {
+			return "", err
+		}
+		return "backups for all groups created", err
+	}
+	groupName, err := utils.InterfaceToString(entry["group"])
+	if err != nil {
+		return "", err
+	}
+	msg, err := s.MainDB.Groups[groupName].CreateBackup()
+	if err != nil {
+		return "", err
+	}
+	return msg, nil
 }

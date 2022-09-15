@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 
@@ -22,6 +23,7 @@ type IndexFile struct {
 	NonMainBucketsCount int64      `json:"-"`
 	File                *os.File   `json:"-"`
 	RWMap               *mmap.File `json:"-"`
+	Group               *Group     `json:"-"`
 }
 
 //creates a file and mmaps it
@@ -59,6 +61,7 @@ func (g *Group) NewIndexFile(fieldName string) (*IndexFile, error) {
 		NonMainBucketsCount: 0,
 		File:                indexFile,
 		RWMap:               rwIndexFile,
+		Group:               g,
 	}, nil
 }
 
@@ -87,6 +90,7 @@ func (g *Group) LoadIndexFile(fieldName string) (*IndexFile, error) {
 		NonMainBucketsCount: int64(binary.LittleEndian.Uint64(intByteArray)),
 		File:                indexFile,
 		RWMap:               rwIndexFile,
+		Group:               g,
 	}, nil
 }
 
@@ -249,6 +253,31 @@ func (indf *IndexFile) InsertID(value string, id int64) error {
 }
 
 func (indf *IndexFile) AddNewBucket(bucketAddress uint64) error {
+	//check for possible truncation of index file
+	if int64(indf.RWMap.Len())-((indf.NonMainBucketsCount+4000)*688+8) < 1*1024*1024 {
+		log.Printf("%s/%s index file truncation started\n", indf.Group.Name, indf.Name)
+		f, err := os.OpenFile(filepath.Join(indf.Group.DB.Path, indf.Group.Name, "indexes", indf.Name), os.O_WRONLY, 0777)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		err = f.Truncate(int64(indf.RWMap.Len()) + 50*1024*1024)
+		if err != nil {
+			return err
+		}
+
+		err = indf.RWMap.Close()
+		if err != nil {
+			return err
+		}
+
+		newRWMap, err := mmap.OpenFile(filepath.Join(indf.Group.DB.Path, indf.Group.Name, "indexes", indf.Name), mmap.Read|mmap.Write)
+		if err != nil {
+			return err
+		}
+		indf.RWMap = newRWMap
+	}
+
 	indf.NonMainBucketsCount++
 	buff := new(bytes.Buffer)
 	err := binary.Write(buff, binary.LittleEndian, uint64(indf.NonMainBucketsCount))

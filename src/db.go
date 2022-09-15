@@ -19,6 +19,7 @@ type DB struct {
 	Path   string            // path relative to the binary file
 	Groups map[string]*Group // map of groups in database (keys are the names of thosse groups)
 	Config *DBConfig         // Special config contained in a seprate file in main db directory (db_config.json)
+	sync.Mutex
 }
 
 type DBConfig struct {
@@ -148,6 +149,24 @@ func (db *DB) LoadGroups() error {
 				DB:   db,
 			}
 			err = db.Groups[file.Name()].LoadGroup()
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (db *DB) CreateBackup() error {
+	files, err := os.ReadDir(db.Path)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if file.IsDir() {
+			db.Groups[file.Name()].Lock()
+			defer db.Groups[file.Name()].Unlock()
+			_, err = db.Groups[file.Name()].CreateBackup()
 			if err != nil {
 				return err
 			}

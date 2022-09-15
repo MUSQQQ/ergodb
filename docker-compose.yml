@@ -12,4 +12,5 @@ services:
       - PORT=8080
     volumes:
       - ./data:/root/db
+      - ./backups:/root/backups
 
