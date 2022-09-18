@@ -13,11 +13,17 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+type SessionInterface interface {
+	RequestHandler(clientRequest string) (string, error)
+}
+
 type Session struct {
 	MainDB  *DB
 	User    *User
 	Context context.Context
 }
+
+var _ SessionInterface = (*Session)(nil)
 
 type CommandData struct {
 	JsonData    string

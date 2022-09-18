@@ -29,6 +29,29 @@ const (
 var schemaCheckFailedError error = errors.New("schema check failed")
 var indexUpdateFailedError error = errors.New("index update failed")
 
+type GroupInterface interface {
+	InsertEntry(entry map[string]interface{}) (int64, error)
+	UpdateIndexes(entry map[string]interface{}, id int64) error
+	UpdateIndex(key, value string, id int64) error
+	LoadGroup() error
+	ReadEntries(filters map[string]interface{}) ([][]byte, error)
+	doesIndexExist(key string) bool
+	GetEntry(start, end int64) ([]byte, error)
+	createSchema(entry map[string]interface{}) error
+	checkSchemaCorrectness(entry map[string]interface{}) bool
+	ReadAll(filters map[string]interface{}) ([][]byte, error)
+	CreateIndex(indexField string) error
+	DeleteIndex(indexField string) error
+	DeleteEntries(filters map[string]interface{}) (int, error)
+	UpdateEntry(id int64, updatedEntry map[string]interface{}) error
+	DeleteEntryByID(id int64) error
+	DeleteItself() error
+	GetEntryByID(id float64) ([]byte, error)
+	CreateBackup() (string, error)
+	NewIndexFile(fieldName string) (*IndexFile, error)
+	LoadIndexFile(fieldName string) (*IndexFile, error)
+}
+
 //main struct representing single group in db
 type Group struct {
 	Name          string                 `json:"name"`
@@ -39,6 +62,8 @@ type Group struct {
 	Schema        map[string]interface{} `json:"schema"`  // read from the schema file, if it's not empty then the group already has some data in it
 	sync.RWMutex
 }
+
+var _ GroupInterface = (*Group)(nil)
 
 // each entry in this file has fixed size of 8 bytes
 // object itself only needs to read first 8 bytes from the file where
@@ -399,7 +424,7 @@ func (g *Group) LoadGroup() error {
 	return nil
 }
 
-//reads up to 100 entries based on given filters
+//reads all entries based on given filters
 func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 	finalIndexedList := make([]int64, 0)
 	indexUsed := false

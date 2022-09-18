@@ -13,6 +13,12 @@ import (
 
 const mainDBName string = "db"
 
+type DatabaseInterface interface {
+	LoadGroups() error
+	CreateBackup() error
+	CreateGroup(group *Group) error
+}
+
 // main DB object, contains all groups inside it
 type DB struct {
 	Name   string
@@ -21,6 +27,8 @@ type DB struct {
 	Config *DBConfig         // Special config contained in a seprate file in main db directory (db_config.json)
 	sync.Mutex
 }
+
+var _ DatabaseInterface = (*DB)(nil)
 
 type DBConfig struct {
 	Name                       string           `json:"name"`

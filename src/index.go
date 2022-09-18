@@ -14,6 +14,13 @@ import (
 
 const BucketSize = 688
 
+type IndexFileInterface interface {
+	ReadIDs(value string) ([]int64, error)
+	InsertID(value string, id int64) error
+	AddNewBucket(bucketAddress uint64) error
+	DeleteID(value string, id int64) error
+}
+
 //structure of a file:
 //first 8 bytes store number of non-main buckets created
 //then 4000 main buckets(each 8+40*(1+8+8) bytes in size)
@@ -25,6 +32,8 @@ type IndexFile struct {
 	RWMap               *mmap.File `json:"-"`
 	Group               *Group     `json:"-"`
 }
+
+var _ IndexFileInterface = (*IndexFile)(nil)
 
 //creates a file and mmaps it
 func (g *Group) NewIndexFile(fieldName string) (*IndexFile, error) {
