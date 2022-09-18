@@ -401,7 +401,6 @@ func (g *Group) LoadGroup() error {
 
 //reads up to 100 entries based on given filters
 func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
-	notIndexedFields := make(map[string]interface{}, 0)
 	finalIndexedList := make([]int64, 0)
 	indexUsed := false
 	//first checks if indexes exist, if so method reads them and filters with other
@@ -426,8 +425,6 @@ func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 			}
 			indexUsed = true
 
-		} else {
-			notIndexedFields[k] = v
 		}
 	}
 	//if there werent indexes app can already start readingby batches using normal fields
@@ -456,17 +453,13 @@ func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 		if entry == nil {
 			continue
 		}
-		if len(notIndexedFields) > 0 {
-			entryMap := make(map[string]interface{})
-			err = json.Unmarshal(entry, &entryMap)
-			if err != nil {
-				return nil, err
-			}
+		entryMap := make(map[string]interface{})
+		err = json.Unmarshal(entry, &entryMap)
+		if err != nil {
+			return nil, err
+		}
 
-			if utils.FilterMap(entryMap, notIndexedFields) {
-				entries = append(entries, entry)
-			}
-		} else {
+		if utils.FilterMap(entryMap, filters) {
 			entries = append(entries, entry)
 		}
 	}
