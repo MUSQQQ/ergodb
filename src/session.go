@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -102,7 +101,7 @@ func (s *Session) RequestHandler(clientRequest string) (string, error) {
 		}
 		return response, nil
 	}
-	return "placeholder", nil
+	return "command not recognized", nil
 }
 
 //login method, locks the specific user that's been read from the config file
@@ -342,8 +341,6 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 		return "group is not specified", nil
 	}
 
-	timeStart := time.Now().UnixMilli()
-
 	var entryByteArray [][]byte
 	if _, exists := entry["filters"]; !exists {
 		entryByteArray, err = s.MainDB.Groups[entry["group"].(string)].ReadAll(nil)
@@ -356,8 +353,6 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 			return "", err
 		}
 	}
-	timeEnd := time.Now().UnixMilli()
-	fmt.Printf("time elapsed(in milliseconds): %d\n", timeEnd-timeStart)
 
 	var result bytes.Buffer
 	err = result.WriteByte(byte('['))
@@ -571,18 +566,11 @@ func (s *Session) GetEntry(data CommandData) (string, error) {
 		return "id is not specified", nil
 	}
 
-	timeStart := time.Now().UnixMicro()
-	fmt.Println(timeStart)
-
 	var entryByteArray []byte
 	entryByteArray, err = s.MainDB.Groups[entry["group"].(string)].GetEntryByID(entry["id"].(float64))
 	if err != nil {
 		return "", err
 	}
-
-	timeEnd := time.Now().UnixMicro()
-	fmt.Println(timeEnd)
-	fmt.Printf("time elapsed(in microseconds): %d\n", timeEnd-timeStart)
 
 	var result bytes.Buffer
 	if err != nil {

@@ -226,11 +226,7 @@ func (g *Group) InsertEntry(entry map[string]interface{}) (int64, error) {
 		}
 	}
 
-	fmt.Println(int64(g.RWMap.Len()) - lastEntryByte)
-	fmt.Println(lastEntryByte)
-
 	if int64(g.RWMap.Len())-lastEntryByte < 1*1024*1024 {
-		log.Printf("%s entries file truncation started\n", g.Name)
 		f, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "entries"), os.O_WRONLY, 0777)
 		if err != nil {
 			return 0, err
@@ -264,7 +260,6 @@ func (g *Group) InsertEntry(entry map[string]interface{}) (int64, error) {
 	//check if theres a need to truncate entries_bounds file
 
 	if int64(g.EntriesBounds.RWMap.Len())-g.EntriesBounds.EntriesCount*8 < 128 {
-		log.Printf("%s entries_bounds file truncation started\n", g.Name)
 		f, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "entries_bounds"), os.O_WRONLY, 0777)
 		if err != nil {
 			return 0, err
@@ -585,7 +580,7 @@ func (g *Group) checkSchemaCorrectness(entry map[string]interface{}) bool {
 		if !exists {
 			return false
 		}
-		if entryValue != nil && schemaValue != nil && utils.InterfaceToSchema(entryValue) != utils.InterfaceToSchema(schemaValue) {
+		if entryValue != nil && schemaValue != nil && utils.InterfaceToSchema(entryValue) != schemaValue.(string) {
 			return false
 		}
 	}
@@ -768,6 +763,7 @@ func (g *Group) DeleteEntries(filters map[string]interface{}) (int, error) {
 //method for updating an entry. If the size of the chosen entry is smaller then the size of an udpated entry
 //then the original one is deleted and the updated version is inserted at the end
 func (g *Group) UpdateEntry(id int64, updatedEntry map[string]interface{}) error {
+	id--
 	if id < 0 || id > g.EntriesBounds.EntriesCount {
 		return errors.New("incorrect ID")
 	}
