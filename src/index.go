@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 
@@ -13,6 +11,13 @@ import (
 )
 
 const BucketSize = 688
+
+type IndexFileInterface interface {
+	ReadIDs(value string) ([]int64, error)
+	InsertID(value string, id int64) error
+	AddNewBucket(bucketAddress uint64) error
+	DeleteID(value string, id int64) error
+}
 
 //structure of a file:
 //first 8 bytes store number of non-main buckets created
@@ -25,6 +30,8 @@ type IndexFile struct {
 	RWMap               *mmap.File `json:"-"`
 	Group               *Group     `json:"-"`
 }
+
+var _ IndexFileInterface = (*IndexFile)(nil)
 
 //creates a file and mmaps it
 func (g *Group) NewIndexFile(fieldName string) (*IndexFile, error) {
@@ -55,7 +62,6 @@ func (g *Group) NewIndexFile(fieldName string) (*IndexFile, error) {
 		return nil, err
 	}
 
-	fmt.Println("returning index file")
 	return &IndexFile{
 		Name:                fieldName,
 		NonMainBucketsCount: 0,
@@ -255,7 +261,6 @@ func (indf *IndexFile) InsertID(value string, id int64) error {
 func (indf *IndexFile) AddNewBucket(bucketAddress uint64) error {
 	//check for possible truncation of index file
 	if int64(indf.RWMap.Len())-((indf.NonMainBucketsCount+4000)*688+8) < 1*1024*1024 {
-		log.Printf("%s/%s index file truncation started\n", indf.Group.Name, indf.Name)
 		f, err := os.OpenFile(filepath.Join(indf.Group.DB.Path, indf.Group.Name, "indexes", indf.Name), os.O_WRONLY, 0777)
 		if err != nil {
 			return err
