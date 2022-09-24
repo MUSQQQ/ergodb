@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/ioutil"
 	"log"
 	"os"
@@ -13,6 +14,12 @@ import (
 
 const mainDBName string = "db"
 
+type DatabaseInterface interface {
+	LoadGroups() error
+	CreateBackup() error
+	CreateGroup(group *Group) error
+}
+
 // main DB object, contains all groups inside it
 type DB struct {
 	Name   string
@@ -21,6 +28,8 @@ type DB struct {
 	Config *DBConfig         // Special config contained in a seprate file in main db directory (db_config.json)
 	sync.Mutex
 }
+
+var _ DatabaseInterface = (*DB)(nil)
 
 type DBConfig struct {
 	Name                       string           `json:"name"`
@@ -173,4 +182,50 @@ func (db *DB) CreateBackup() error {
 		}
 	}
 	return nil
+}
+
+func CreateFakeDB() (*DB, error) {
+	err := os.Mkdir("db", 0777)
+	if err != nil {
+		return nil, err
+	}
+	f1, err := os.OpenFile("db/db_config.json", os.O_CREATE|os.O_RDWR, 0777)
+	if err != nil {
+		return nil, err
+	}
+	defer f1.Close()
+	f2, err := os.OpenFile("../utils/db_config.json", os.O_CREATE|os.O_RDWR, 0777)
+	if err != nil {
+		return nil, err
+	}
+	defer f2.Close()
+
+	_, err = io.Copy(f1, f2)
+	if err != nil {
+		return nil, err
+	}
+
+	file, err := ioutil.ReadFile(filepath.Join("db", fmt.Sprintf("%s_config.json", mainDBName)))
+	if err != nil {
+		return nil, err
+	}
+
+	dbConfig := &DBConfig{}
+
+	err = json.Unmarshal([]byte(file), dbConfig)
+	if err != nil {
+		return nil, err
+	}
+
+	mainDB := &DB{
+		Name:   "db",
+		Path:   filepath.Join("", "db"),
+		Config: dbConfig,
+		Groups: make(map[string]*Group),
+	}
+	err = mainDB.LoadGroups()
+	if err != nil {
+		return nil, err
+	}
+	return mainDB, nil
 }

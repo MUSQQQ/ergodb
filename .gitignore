@@ -15,5 +15,6 @@
 # vendor/
 data
 backups
+tmp_test_db
 
 objectives.txt
