@@ -48,12 +48,17 @@ func InterfaceToString(val interface{}) (string, error) {
 //checks if app should return specific entry, based on received filters
 func FilterMap(entry, filters map[string]interface{}) bool {
 	for k, v := range filters {
+		var err error
+		entryValueStringified := "null"
 		value, exists := entry[k]
-		entryValueStringified, err := InterfaceToString(value)
-		if err != nil {
-			return false
+		if exists {
+			entryValueStringified, err = InterfaceToString(value)
+			if err != nil {
+				return false
+			}
 		}
-		if reflect.TypeOf(v).Kind() == reflect.Map {
+
+		if v != nil && reflect.TypeOf(v).Kind() == reflect.Map {
 			var valuesSlice []interface{}
 			var signsSlice []interface{}
 			if reflect.TypeOf(v.(map[string]interface{})["value"]).Kind() == reflect.Slice {
@@ -105,7 +110,7 @@ func FilterMap(entry, filters map[string]interface{}) bool {
 			continue
 		}
 		if !exists {
-			return false
+			value = nil
 		}
 		if value != v {
 			return false

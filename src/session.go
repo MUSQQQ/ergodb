@@ -59,6 +59,9 @@ var commandMap = map[string]map[string]func(*Session, CommandData) (string, erro
 	"update": {
 		"entry": (*Session).UpdateEntry,
 	},
+	"hello": {
+		"ergo": (*Session).Hello,
+	},
 }
 
 func NewSession(mainDB *DB) *Session {
@@ -606,4 +609,8 @@ func (s *Session) CreateBackup(data CommandData) (string, error) {
 		return "", err
 	}
 	return msg, nil
+}
+
+func (s *Session) Hello(data CommandData) (string, error) {
+	return "Hello! ErgoDB is up and running.", nil
 }

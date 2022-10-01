@@ -426,7 +426,7 @@ func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 	//first checks if indexes exist, if so method reads them and filters with other
 	//previously read indexes
 	for k, v := range filters {
-		if g.doesIndexExist(k) && reflect.TypeOf(v).Kind() != reflect.Map {
+		if g.doesIndexExist(k) && (v == nil || reflect.TypeOf(v).Kind() != reflect.Map) {
 			valueStringified, err := utils.InterfaceToString(v)
 			if err != nil {
 				return nil, err
@@ -578,13 +578,40 @@ func (g *Group) checkSchemaCorrectness(entry map[string]interface{}) bool {
 	for entryKey, entryValue := range entry {
 		schemaValue, exists := g.Schema[entryKey]
 		if !exists {
-			return false
+			err := g.addFieldToSchema(entryKey, entryValue)
+			if err != nil {
+				return false
+			}
+			continue
 		}
 		if entryValue != nil && schemaValue != nil && utils.InterfaceToSchema(entryValue) != schemaValue.(string) {
 			return false
 		}
 	}
 	return true
+}
+
+//in case the new entry has some new fields that werent so far present in the schema
+//this func adds them so that indexes will be possible to create on them
+func (g *Group) addFieldToSchema(k string, v interface{}) error {
+	g.Schema[k] = utils.InterfaceToSchema(v)
+	f, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "schema"), os.O_WRONLY, 0777)
+	if err != nil {
+		delete(g.Schema, k)
+		return err
+	}
+	defer f.Close()
+	schemaBytes, err := json.Marshal(g.Schema)
+	if err != nil {
+		delete(g.Schema, k)
+		return err
+	}
+	_, err = f.WriteAt(schemaBytes, 0)
+	if err != nil {
+		delete(g.Schema, k)
+		return err
+	}
+	return nil
 }
 
 //reads from main data file and filters entries if any filters have been passed
@@ -657,8 +684,10 @@ func (g *Group) CreateIndex(indexField string) error {
 		return err
 	}
 
-	if _, err := utils.InterfaceToString(entryMap[indexField]); err != nil {
-		return errors.New("field cannot be indexed because of it's type")
+	if fieldToIndex, exists := entryMap[indexField]; exists {
+		if _, err := utils.InterfaceToString(fieldToIndex); err != nil {
+			return errors.New("field cannot be indexed because of it's type")
+		}
 	}
 
 	//create indexFile
@@ -686,9 +715,14 @@ func (g *Group) CreateIndex(indexField string) error {
 		if err != nil {
 			return err
 		}
-		valueStringified, err := utils.InterfaceToString(entryMap[indexField])
-		if err != nil {
-			return err
+
+		valueStringified := "null"
+		fieldToIndex, exists := entryMap[indexField]
+		if exists {
+			valueStringified, err = utils.InterfaceToString(fieldToIndex)
+			if err != nil {
+				return err
+			}
 		}
 		err = g.Indexes[indexField].InsertID(valueStringified, int64(i))
 		if err != nil {
@@ -823,15 +857,19 @@ func (g *Group) UpdateEntry(id int64, updatedEntry map[string]interface{}) error
 				if err != nil {
 					return err
 				}
-				oldValueStringified, err := utils.InterfaceToString(originalEntryMap[k])
+				oldValueStringified := "null"
+				if oldField, exists := originalEntryMap[k]; exists {
+					oldValueStringified, err = utils.InterfaceToString(oldField)
+					if err != nil {
+						return err
+					}
+				}
+
+				err = g.Indexes[k].DeleteID(oldValueStringified, id+1)
 				if err != nil {
 					return err
 				}
-				err = g.Indexes[k].DeleteID(oldValueStringified, id)
-				if err != nil {
-					return err
-				}
-				err = g.Indexes[k].InsertID(newValueStringified, id)
+				err = g.Indexes[k].InsertID(newValueStringified, id+1)
 				if err != nil {
 					return err
 				}
