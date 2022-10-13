@@ -1,8 +1,8 @@
 {
- "Name": "ergodb",
- "ConcurrentConnectionsLimit": 0,
- "ConnectionTimeout": 0,
- "Users": {
+ "name": "ergodb",
+ "concurrent_connections_limit": 0,
+ "connection_timeout": 0,
+ "users": {
   "admin": {
    "login": "admin",
    "password": "$2a$14$UxRJLkTjdHXDaj5m7ZOtS.x/ImXWstnoPmRVwAzTGPuSYsZirylBC",
@@ -12,6 +12,11 @@
    "login": "dev",
    "password": "$2a$14$NyojfZrhxrtuV6xyodn9OOtMjdr6tP6C7iw.uJUXkD78GOtIwhPZG",
    "permission_level": 1
+  },
+  "ergo-dev-2": {
+   "login": "ergo-dev-2",
+   "password": "$2a$14$73Bkuz5MiSor9nrTCJUtzuJLw22OyGOOi5s6AFc8KPhALzGOZZvUu",
+   "permission_level": 2
   },
   "guest": {
    "login": "guest",

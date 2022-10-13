@@ -38,7 +38,7 @@ func BenchmarkIndexSearch100kEntries(t *testing.B) {
 	}
 	rand.Seed(time.Now().UnixNano())
 	for i := 0; i < 100000; i++ {
-		testDB.Groups["test"].InsertEntry(map[string]interface{}{"field1": strings.Repeat("some_value", rand.Intn(20)+1), "field2": rand.Intn(5)})
+		testDB.Groups["test"].InsertEntry(map[string]interface{}{"field1": strings.Repeat("some_value", rand.Intn(20)+1), "field2": rand.Intn(5)}) //nolint
 	}
 
 	timeStart := time.Now().UnixMilli()
@@ -76,7 +76,7 @@ func BenchmarkNonIndexSearch100kEntries(t *testing.B) {
 	}
 	rand.Seed(time.Now().UnixNano())
 	for i := 0; i < 100000; i++ {
-		testDB.Groups["test"].InsertEntry(map[string]interface{}{"field1": strings.Repeat("some_value", rand.Intn(20)+1), "field2": rand.Intn(5)})
+		testDB.Groups["test"].InsertEntry(map[string]interface{}{"field1": strings.Repeat("some_value", rand.Intn(20)+1), "field2": rand.Intn(5)}) //nolint
 	}
 
 	timeStart := time.Now().UnixMilli()
@@ -118,7 +118,7 @@ func BenchmarkIndexSearch200kEntries(t *testing.B) {
 	}
 	rand.Seed(time.Now().UnixNano())
 	for i := 0; i < 200000; i++ {
-		testDB.Groups["test"].InsertEntry(map[string]interface{}{"field1": strings.Repeat("some_value", rand.Intn(40)+1), "field2": rand.Intn(5)})
+		testDB.Groups["test"].InsertEntry(map[string]interface{}{"field1": strings.Repeat("some_value", rand.Intn(40)+1), "field2": rand.Intn(5)}) //nolint
 	}
 
 	timeStart := time.Now().UnixMilli()
@@ -156,7 +156,7 @@ func BenchmarkNonIndexSearch200kEntries(t *testing.B) {
 	}
 	rand.Seed(time.Now().UnixNano())
 	for i := 0; i < 200000; i++ {
-		testDB.Groups["test"].InsertEntry(map[string]interface{}{"field1": strings.Repeat("some_value", rand.Intn(40)+1), "field2": rand.Intn(5)})
+		testDB.Groups["test"].InsertEntry(map[string]interface{}{"field1": strings.Repeat("some_value", rand.Intn(40)+1), "field2": rand.Intn(5)}) //nolint
 	}
 
 	timeStart := time.Now().UnixMilli()
@@ -198,7 +198,7 @@ func BenchmarkIndexSearch500kEntries(t *testing.B) {
 	}
 	rand.Seed(time.Now().UnixNano())
 	for i := 0; i < 500000; i++ {
-		testDB.Groups["test"].InsertEntry(map[string]interface{}{"field1": strings.Repeat("some_value", rand.Intn(100)+1), "field2": rand.Intn(5)})
+		testDB.Groups["test"].InsertEntry(map[string]interface{}{"field1": strings.Repeat("some_value", rand.Intn(100)+1), "field2": rand.Intn(5)}) //nolint
 	}
 
 	timeStart := time.Now().UnixMilli()
@@ -236,7 +236,7 @@ func BenchmarkNonIndexSearch500kEntries(t *testing.B) {
 	}
 	rand.Seed(time.Now().UnixNano())
 	for i := 0; i < 500000; i++ {
-		testDB.Groups["test"].InsertEntry(map[string]interface{}{"field1": strings.Repeat("some_value", rand.Intn(10)+1), "field2": rand.Intn(5)})
+		testDB.Groups["test"].InsertEntry(map[string]interface{}{"field1": strings.Repeat("some_value", rand.Intn(10)+1), "field2": rand.Intn(5)}) //nolint
 	}
 
 	timeStart := time.Now().UnixMilli()

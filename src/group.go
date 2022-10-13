@@ -75,6 +75,10 @@ type EntriesBoundsMMap struct {
 
 //creates group and all neccessary basic files
 func (db *DB) CreateGroup(group *Group) error {
+	if group.Name == "" {
+		return errors.New("invalid group name")
+	}
+
 	_, err := os.Stat(filepath.Join(db.Path, group.Name))
 	if !os.IsNotExist(err) {
 		return errors.New("group already exists")
@@ -958,6 +962,12 @@ func (g *Group) CreateBackup() (string, error) {
 	}
 	defer entriesBoundsFile.Close()
 
+	schemaFile, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "schema"), os.O_RDONLY, 0777)
+	if err != nil {
+		return "", err
+	}
+	defer schemaFile.Close()
+
 	newEntriesFile, err := os.OpenFile(filepath.Join("backups", g.Name, fmt.Sprintf("%d", timeNow), "entries"), os.O_CREATE|os.O_RDWR, 0777)
 	if err != nil {
 		return "", err
@@ -970,12 +980,23 @@ func (g *Group) CreateBackup() (string, error) {
 	}
 	defer newEntriesBoundsFile.Close()
 
+	newSchemaFile, err := os.OpenFile(filepath.Join("backups", g.Name, fmt.Sprintf("%d", timeNow), "schema"), os.O_CREATE|os.O_RDWR, 0777)
+	if err != nil {
+		return "", err
+	}
+	defer newSchemaFile.Close()
+
 	_, err = io.Copy(newEntriesFile, entriesFile)
 	if err != nil {
 		return "", err
 	}
 
 	_, err = io.Copy(newEntriesBoundsFile, entriesBoundsFile)
+	if err != nil {
+		return "", err
+	}
+
+	_, err = io.Copy(newSchemaFile, schemaFile)
 	if err != nil {
 		return "", err
 	}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -29,38 +30,38 @@ type CommandData struct {
 	ParamsArray []string
 }
 
-var commandMap = map[string]map[string]func(*Session, CommandData) (string, error){
+var commandMap = map[string]map[string][]interface{}{
 	"delete": {
-		"user":    (*Session).DeleteUser,
-		"index":   (*Session).DeleteIndex,
-		"entries": (*Session).DeleteEntries,
-		"group":   (*Session).DeleteGroup,
+		"user":    []interface{}{2, (*Session).DeleteUser},
+		"index":   []interface{}{1, (*Session).DeleteIndex},
+		"entries": []interface{}{1, (*Session).DeleteEntries}, //1
+		"group":   []interface{}{1, (*Session).DeleteGroup},   //1
 	},
 	"login": {
-		"user": (*Session).Login,
+		"user": []interface{}{0, (*Session).Login}, //0
 	},
 	"create": {
-		"user":   (*Session).CreateUser,
-		"group":  (*Session).CreateGroup,
-		"index":  (*Session).CreateIndex,
-		"backup": (*Session).CreateBackup,
+		"user":   []interface{}{2, (*Session).CreateUser},   //2
+		"group":  []interface{}{1, (*Session).CreateGroup},  //1
+		"index":  []interface{}{1, (*Session).CreateIndex},  //1
+		"backup": []interface{}{2, (*Session).CreateBackup}, //2
 	},
 	"get": {
-		"users":   (*Session).GetUsers,
-		"groups":  (*Session).GetGroups,
-		"entries": (*Session).GetEntries,
-		"group":   (*Session).GetGroup,
-		"entry":   (*Session).GetEntry,
+		"users":   []interface{}{2, (*Session).GetUsers},   //2
+		"groups":  []interface{}{0, (*Session).GetGroups},  //0
+		"entries": []interface{}{0, (*Session).GetEntries}, //0
+		"group":   []interface{}{0, (*Session).GetGroup},   //0
+		"entry":   []interface{}{0, (*Session).GetEntry},   //0
 	},
 	"insert": {
-		"entry":   (*Session).InsertEntry,
-		"entries": (*Session).InsertEntries,
+		"entry":   []interface{}{1, (*Session).InsertEntry},   //1
+		"entries": []interface{}{1, (*Session).InsertEntries}, //1
 	},
 	"update": {
-		"entry": (*Session).UpdateEntry,
+		"entry": []interface{}{1, (*Session).UpdateEntry}, //1
 	},
 	"hello": {
-		"ergo": (*Session).Hello,
+		"ergo": []interface{}{0, (*Session).Hello}, //0
 	},
 }
 
@@ -80,25 +81,20 @@ func (s *Session) RequestHandler(clientRequest string) (string, error) {
 	if len(requestElements) == 1 {
 		requestElements = append(requestElements, "")
 	}
-	/*
-		var dataObject string
-		if len(requestElements) == 2 {
-			dataObject = requestElements[1]
-		}
-	*/
+
 	requestCommands := strings.Split(requestElements[0], " ")
 	if len(requestCommands) < 2 {
 		return "", errors.New("invalid syntax")
 	}
 
 	// command check
-	if commandFunc, exists := commandMap[requestCommands[0]][requestCommands[1]]; exists {
+	if commandSetup, exists := commandMap[requestCommands[0]][requestCommands[1]]; exists {
 		commandData := CommandData{
 			ParamsArray: requestCommands[2:],
 			JsonData:    requestElements[1],
 		}
 
-		response, err := commandFunc(s, commandData)
+		response, err := s.CheckPermissionLevel(commandSetup[0].(int), commandData, commandSetup[1].(func(s *Session, data CommandData) (string, error)))
 		if err != nil {
 			return "failed to process request", err
 		}
@@ -147,9 +143,6 @@ func (s *Session) Login(data CommandData) (string, error) {
 //method only for 'admin' level users
 //reads whole config again, adds newly created user and saves it
 func (s *Session) CreateUser(data CommandData) (string, error) {
-	if s.User.PermissionLevel != MaxUserPermission {
-		return "", errors.New("you do not have permissions to perform that operation")
-	}
 	userData := &User{}
 	err := json.Unmarshal([]byte(data.JsonData), userData)
 	if err != nil {
@@ -170,9 +163,6 @@ func (s *Session) CreateUser(data CommandData) (string, error) {
 //deletes user from config file and from config struct
 //only for 'admin' level users
 func (s *Session) DeleteUser(data CommandData) (string, error) {
-	if s.User.PermissionLevel != MaxUserPermission {
-		return "", errors.New("you do not have permissions to perform that operation")
-	}
 	userData := &User{}
 	err := json.Unmarshal([]byte(data.JsonData), userData)
 	if err != nil {
@@ -180,12 +170,11 @@ func (s *Session) DeleteUser(data CommandData) (string, error) {
 	}
 
 	s.MainDB.Config.Lock()
+	defer s.MainDB.Config.Unlock()
 	err = DeleteUser(s.MainDB.Config, userData)
 	if err != nil {
-		s.MainDB.Config.Unlock()
 		return "", err
 	}
-	s.MainDB.Config.Unlock()
 
 	return "user deleted", nil
 }
@@ -193,9 +182,6 @@ func (s *Session) DeleteUser(data CommandData) (string, error) {
 //returns all users together with their permission levels
 //also only available for 'admin' level users
 func (s *Session) GetUsers(data CommandData) (string, error) {
-	if s.User.PermissionLevel != MaxUserPermission {
-		return "you do not have permissions to perform that operation", nil
-	}
 	users, err := json.Marshal(s.MainDB.Config.Users)
 	if err != nil {
 		return "", err
@@ -219,10 +205,6 @@ func (s *Session) EndConnection() error {
 
 //creates group and all main files, together with indexes directory
 func (s *Session) CreateGroup(data CommandData) (string, error) {
-	if s.User.PermissionLevel < MedUserPermission {
-		return "you do not have permissions to perform that operation", nil
-	}
-
 	groupData := &Group{}
 
 	err := json.Unmarshal([]byte(data.JsonData), groupData)
@@ -266,12 +248,19 @@ func (s *Session) InsertEntry(data CommandData) (string, error) {
 	if _, exists := entry["group"]; !exists {
 		return "group is not specified", nil
 	}
+	if _, exists := entry["entry"]; !exists {
+		return "entry is not specified", nil
+	}
 	groupStringified, err := utils.InterfaceToString(entry["group"])
 	if err != nil {
 		return "", err
 	}
 	if _, exists := s.MainDB.Groups[groupStringified]; !exists {
 		return "group does not exist", nil
+	}
+
+	if !utils.IsInterfaceString(entry["group"]) || utils.IsInterfaceMap(entry["entry"]) {
+		return "", errors.New("incorrect params")
 	}
 	s.MainDB.Groups[groupStringified].Lock()
 	defer s.MainDB.Groups[groupStringified].Unlock()
@@ -293,6 +282,9 @@ func (s *Session) InsertEntries(data CommandData) (string, error) {
 	if _, exists := entry["group"]; !exists {
 		return "group is not specified", nil
 	}
+	if _, exists := entry["entries"]; !exists {
+		return "entries are not specified", nil
+	}
 	groupStringified, err := utils.InterfaceToString(entry["group"])
 	if err != nil {
 		return "", err
@@ -302,7 +294,16 @@ func (s *Session) InsertEntries(data CommandData) (string, error) {
 	var additionalMessage string
 	var schemaFailHappened bool
 	var indexFailHappened bool
+	var incorrectData bool
+	var entriesInsertedNum int
+	if !utils.IsInterfaceArray(entry["entries"]) || !utils.IsInterfaceString(entry["group"]) {
+		return "", errors.New("incorrect params")
+	}
 	for _, each := range entry["entries"].([]interface{}) {
+		if !utils.IsInterfaceMap(each) {
+			incorrectData = true
+			continue
+		}
 		_, err = s.MainDB.Groups[entry["group"].(string)].InsertEntry(each.(map[string]interface{}))
 		if err != nil {
 			switch err {
@@ -311,7 +312,7 @@ func (s *Session) InsertEntries(data CommandData) (string, error) {
 			//but will inform the user that some of them were wrong and need to be checked
 			case schemaCheckFailedError:
 				if !schemaFailHappened {
-					additionalMessage += " one or more entries failed schema check"
+					additionalMessage += ", one or more entries failed schema check"
 					schemaFailHappened = true
 				}
 			//if there was an error with updating indexes for newly created entries
@@ -319,21 +320,25 @@ func (s *Session) InsertEntries(data CommandData) (string, error) {
 			//then we can manually delete the index and create it again
 			case indexUpdateFailedError:
 				if !indexFailHappened {
-					additionalMessage += " failed to update indexes, consider triggering it manually"
+					additionalMessage += ", failed to update indexes, consider triggering it manually"
 					indexFailHappened = true
 				}
 			default:
 				return "", err
 			}
 		}
+		entriesInsertedNum++
 	}
-	return "entries added" + additionalMessage, nil
+	if incorrectData {
+		additionalMessage += ", some entries are invalid"
+	}
+	return fmt.Sprintf("%d entries added%s", entriesInsertedNum, additionalMessage), nil
 }
 
-//returns up to 100 entries(for now) after filtering chosen fields by given values
+//returns entries after filtering chosen fields by given values
 //json data: {"group":"group_name","filters":{"field1":"value1","field2":"value2"...}}
 //for other comparators filters should look like that:
-//{"field1":{"value":"some_value","sign":">="},"field2":{"value":"some_other_value","sign":"%=%"}...}
+//{"field1":{"value":["some_value"],"sign":[">="]},"field2":{"value":["some_other_value"],"sign":["%=%"]}...}
 func (s *Session) GetEntries(data CommandData) (string, error) {
 	entry := make(map[string]interface{})
 	err := json.Unmarshal([]byte(data.JsonData), &entry)
@@ -343,7 +348,11 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 	if _, exists := entry["group"]; !exists {
 		return "group is not specified", nil
 	}
+	if !utils.IsInterfaceString(entry["group"]) {
+		return "", errors.New("incorrect params")
+	}
 
+	timeStart := time.Now().UnixMilli()
 	var entryByteArray [][]byte
 	if _, exists := entry["filters"]; !exists {
 		entryByteArray, err = s.MainDB.Groups[entry["group"].(string)].ReadAll(nil)
@@ -351,11 +360,17 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 			return "", err
 		}
 	} else {
+		if !utils.IsInterfaceMap(entry["filters"]) {
+			return "", errors.New("incorrect params")
+		}
 		entryByteArray, err = s.MainDB.Groups[entry["group"].(string)].ReadEntries(entry["filters"].(map[string]interface{}))
 		if err != nil {
 			return "", err
 		}
 	}
+
+	//log used only for getting result for my bachelors thesis
+	fmt.Printf("search took %d of milliseconds\n", time.Now().UnixMilli()-timeStart)
 
 	var result bytes.Buffer
 	err = result.WriteByte(byte('['))
@@ -386,7 +401,7 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 	return result.String(), nil
 }
 
-//creates index fro a given group on a given field
+//creates index for a given group on a given field
 func (s *Session) CreateIndex(data CommandData) (string, error) {
 	command := make(map[string]string)
 	err := json.Unmarshal([]byte(data.JsonData), &command)
@@ -403,9 +418,16 @@ func (s *Session) CreateIndex(data CommandData) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	fieldStringified, err := utils.InterfaceToString(command["field"])
+	if err != nil {
+		return "", err
+	}
+	if _, exists := s.MainDB.Groups[groupStringified]; !exists {
+		return "", errors.New("group does not exist")
+	}
 	s.MainDB.Groups[groupStringified].Lock()
 	defer s.MainDB.Groups[groupStringified].Unlock()
-	err = s.MainDB.Groups[command["group"]].CreateIndex(command["field"])
+	err = s.MainDB.Groups[command["group"]].CreateIndex(fieldStringified)
 	if err != nil {
 		return "", err
 	}
@@ -429,9 +451,13 @@ func (s *Session) DeleteIndex(data CommandData) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	fieldStringified, err := utils.InterfaceToString(command["field"])
+	if err != nil {
+		return "", err
+	}
 	s.MainDB.Groups[groupStringified].Lock()
 	defer s.MainDB.Groups[groupStringified].Unlock()
-	err = s.MainDB.Groups[command["group"]].DeleteIndex(command["field"])
+	err = s.MainDB.Groups[command["group"]].DeleteIndex(fieldStringified)
 	if err != nil {
 		return "", err
 	}
@@ -454,6 +480,9 @@ func (s *Session) DeleteEntries(data CommandData) (string, error) {
 	groupStringified, err := utils.InterfaceToString(entry["group"])
 	if err != nil {
 		return "", err
+	}
+	if !utils.IsInterfaceString(entry["group"]) || !utils.IsInterfaceMap(entry["filters"]) {
+		return "", errors.New("incorrect params")
 	}
 	s.MainDB.Groups[groupStringified].Lock()
 	defer s.MainDB.Groups[groupStringified].Unlock()
@@ -484,6 +513,9 @@ func (s *Session) UpdateEntry(data CommandData) (string, error) {
 	groupStringified, err := utils.InterfaceToString(entry["group"])
 	if err != nil {
 		return "", err
+	}
+	if !utils.IsInterfaceString(entry["group"]) || !utils.IsInterfaceMap(entry["entry"]) || !utils.IsInterfaceFloat(entry["id"]) {
+		return "", errors.New("incorrect params")
 	}
 	s.MainDB.Groups[groupStringified].Lock()
 	defer s.MainDB.Groups[groupStringified].Unlock()
@@ -567,6 +599,10 @@ func (s *Session) GetEntry(data CommandData) (string, error) {
 	}
 	if _, exists := entry["id"]; !exists {
 		return "id is not specified", nil
+	}
+
+	if !utils.IsInterfaceString(entry["group"]) || !utils.IsInterfaceFloat(entry["id"]) {
+		return "", errors.New("incorrect params")
 	}
 
 	var entryByteArray []byte

@@ -170,3 +170,19 @@ func InterfaceToSchema(v interface{}) string {
 		return "null"
 	}
 }
+
+func IsInterfaceFloat(v interface{}) bool {
+	return reflect.TypeOf(v).Kind() == reflect.Float64
+}
+
+func IsInterfaceString(v interface{}) bool {
+	return reflect.TypeOf(v).Kind() == reflect.String
+}
+
+func IsInterfaceMap(v interface{}) bool {
+	return reflect.TypeOf(v).Kind() == reflect.Map
+}
+
+func IsInterfaceArray(v interface{}) bool {
+	return reflect.TypeOf(v).Kind() == reflect.Array
+}
