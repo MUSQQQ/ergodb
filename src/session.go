@@ -259,7 +259,7 @@ func (s *Session) InsertEntry(data CommandData) (string, error) {
 		return "group does not exist", nil
 	}
 
-	if !utils.IsInterfaceString(entry["group"]) || utils.IsInterfaceMap(entry["entry"]) {
+	if !utils.IsInterfaceString(entry["group"]) || !utils.IsInterfaceMap(entry["entry"]) {
 		return "", errors.New("incorrect params")
 	}
 	s.MainDB.Groups[groupStringified].Lock()
@@ -425,12 +425,15 @@ func (s *Session) CreateIndex(data CommandData) (string, error) {
 	if _, exists := s.MainDB.Groups[groupStringified]; !exists {
 		return "", errors.New("group does not exist")
 	}
+	timeNow := time.Now().UnixMilli()
 	s.MainDB.Groups[groupStringified].Lock()
 	defer s.MainDB.Groups[groupStringified].Unlock()
 	err = s.MainDB.Groups[command["group"]].CreateIndex(fieldStringified)
 	if err != nil {
 		return "", err
 	}
+
+	fmt.Printf("index created, milliseconds elapsed: %d\n", time.Now().UnixMilli()-timeNow)
 	return "index created", nil
 }
 
@@ -615,9 +618,11 @@ func (s *Session) GetEntry(data CommandData) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	err = json.Indent(&result, entryByteArray, "", "\t")
-	if err != nil {
-		return "", err
+	if len(entryByteArray) > 0 {
+		err = json.Indent(&result, entryByteArray, "", "\t")
+		if err != nil {
+			return "", err
+		}
 	}
 
 	return result.String(), nil
