@@ -326,7 +326,7 @@ func TestInsertEntries(t *testing.T) {
 		{
 			name:           "wrong schema",
 			modify:         func(session *Session) {},
-			data:           "insert entries " + "`" + `{"group":"test","entries":[{"field6":1234,"field2":"plskd"},{"field9":555,"field2":"asdfw"}]}` + "`",
+			data:           "insert entries " + "`" + `{"group":"test","entries":[{"field1":"aaa","field2":"plskd"},{"field9":555,"field2":"asdfw"}]}` + "`",
 			expectedResult: "entries added one or more entries failed schema check",
 			expectedError:  nil,
 		},
