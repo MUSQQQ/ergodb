@@ -43,12 +43,11 @@ func BenchmarkIndexSearch100kEntries(t *testing.B) {
 
 	timeStart := time.Now().UnixMilli()
 	t.ResetTimer()
-	t.Run("100kEntries", func(t *testing.B) {
-		_, err = testDB.Groups["test"].ReadEntries(map[string]interface{}{"field1": "some_valuesome_valuesome_value"})
-		if err != nil {
-			t.Error(err)
-		}
-	})
+	_, err = testDB.Groups["test"].ReadEntries(map[string]interface{}{"field1": "some_valuesome_valuesome_value"})
+	if err != nil {
+		t.Error(err)
+	}
+
 	log.Printf("BenchmarkIndexSearch100kEntries total time: %dms\n\n", time.Now().UnixMilli()-timeStart)
 }
 
@@ -81,12 +80,10 @@ func BenchmarkNonIndexSearch100kEntries(t *testing.B) {
 
 	timeStart := time.Now().UnixMilli()
 	t.ResetTimer()
-	t.Run("100kEntries", func(t *testing.B) {
-		_, err = testDB.Groups["test"].ReadEntries(map[string]interface{}{"field1": "some_valuesome_valuesome_value"})
-		if err != nil {
-			t.Error(err)
-		}
-	})
+	_, err = testDB.Groups["test"].ReadEntries(map[string]interface{}{"field1": "some_valuesome_valuesome_value"})
+	if err != nil {
+		t.Error(err)
+	}
 	log.Printf("BenchmarkNonIndexSearch100kEntries total time: %dms\n\n", time.Now().UnixMilli()-timeStart)
 }
 
@@ -123,12 +120,11 @@ func BenchmarkIndexSearch200kEntries(t *testing.B) {
 
 	timeStart := time.Now().UnixMilli()
 	t.ResetTimer()
-	t.Run("200kEntries", func(t *testing.B) {
-		_, err = testDB.Groups["test"].ReadEntries(map[string]interface{}{"field1": "some_valuesome_valuesome_value"})
-		if err != nil {
-			t.Error(err)
-		}
-	})
+	_, err = testDB.Groups["test"].ReadEntries(map[string]interface{}{"field1": "some_valuesome_valuesome_value"})
+	if err != nil {
+		t.Error(err)
+	}
+
 	log.Printf("BenchmarkIndexSearch200kEntries total time: %dms\n\n", time.Now().UnixMilli()-timeStart)
 }
 
@@ -161,12 +157,11 @@ func BenchmarkNonIndexSearch200kEntries(t *testing.B) {
 
 	timeStart := time.Now().UnixMilli()
 	t.ResetTimer()
-	t.Run("200kEntries", func(t *testing.B) {
-		_, err = testDB.Groups["test"].ReadEntries(map[string]interface{}{"field1": "some_valuesome_valuesome_value"})
-		if err != nil {
-			t.Error(err)
-		}
-	})
+	_, err = testDB.Groups["test"].ReadEntries(map[string]interface{}{"field1": "some_valuesome_valuesome_value"})
+	if err != nil {
+		t.Error(err)
+	}
+
 	log.Printf("BenchmarkNonIndexSearch200kEntries total time: %dms\n\n", time.Now().UnixMilli()-timeStart)
 }
 
@@ -203,12 +198,11 @@ func BenchmarkIndexSearch500kEntries(t *testing.B) {
 
 	timeStart := time.Now().UnixMilli()
 	t.ResetTimer()
-	t.Run("500kEntries", func(t *testing.B) {
-		_, err = testDB.Groups["test"].ReadEntries(map[string]interface{}{"field1": "some_valuesome_valuesome_value"})
-		if err != nil {
-			t.Error(err)
-		}
-	})
+	_, err = testDB.Groups["test"].ReadEntries(map[string]interface{}{"field1": "some_valuesome_valuesome_value"})
+	if err != nil {
+		t.Error(err)
+	}
+
 	log.Printf("BenchmarkIndexSearch500kEntries total time: %dms\n\n", time.Now().UnixMilli()-timeStart)
 }
 
@@ -241,11 +235,10 @@ func BenchmarkNonIndexSearch500kEntries(t *testing.B) {
 
 	timeStart := time.Now().UnixMilli()
 	t.ResetTimer()
-	t.Run("500kEntries", func(t *testing.B) {
-		_, err = testDB.Groups["test"].ReadEntries(map[string]interface{}{"field1": "some_valuesome_valuesome_value"})
-		if err != nil {
-			t.Error(err)
-		}
-	})
+	_, err = testDB.Groups["test"].ReadEntries(map[string]interface{}{"field1": "some_valuesome_valuesome_value"})
+	if err != nil {
+		t.Error(err)
+	}
+
 	log.Printf("BenchmarkNonIndexSearch500kEntries total time: %dms\n\n", time.Now().UnixMilli()-timeStart)
 }

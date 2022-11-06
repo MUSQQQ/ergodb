@@ -184,5 +184,5 @@ func IsInterfaceMap(v interface{}) bool {
 }
 
 func IsInterfaceArray(v interface{}) bool {
-	return reflect.TypeOf(v).Kind() == reflect.Array
+	return reflect.TypeOf(v).Kind() == reflect.Slice
 }

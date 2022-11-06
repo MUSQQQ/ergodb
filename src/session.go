@@ -370,7 +370,7 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 	}
 
 	//log used only for getting result for my bachelors thesis
-	fmt.Printf("search took %d of milliseconds\n", time.Now().UnixMilli()-timeStart)
+	fmt.Printf("search took %d milliseconds\n", time.Now().UnixMilli()-timeStart)
 
 	var result bytes.Buffer
 	err = result.WriteByte(byte('['))
