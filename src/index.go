@@ -19,10 +19,10 @@ type IndexFileInterface interface {
 	DeleteID(value string, id int64) error
 }
 
-//structure of a file:
-//first 8 bytes store number of non-main buckets created
-//then 4000 main buckets(each 8+40*(1+8+8) bytes in size)
-//then other buckets created on the go
+// structure of a file:
+// first 8 bytes store number of non-main buckets created
+// then 4000 main buckets(each 8+40*(1+8+8) bytes in size)
+// then other buckets created on the go
 type IndexFile struct {
 	Name                string     `json:"name"`
 	NonMainBucketsCount int64      `json:"-"`
@@ -33,7 +33,7 @@ type IndexFile struct {
 
 var _ IndexFileInterface = (*IndexFile)(nil)
 
-//creates a file and mmaps it
+// creates a file and mmaps it
 func (g *Group) NewIndexFile(fieldName string) (*IndexFile, error) {
 	indexFile, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "indexes", fieldName), os.O_CREATE|os.O_RDWR, 0777) // creates a file at current directory
 	if err != nil {
@@ -71,7 +71,7 @@ func (g *Group) NewIndexFile(fieldName string) (*IndexFile, error) {
 	}, nil
 }
 
-//creates a file and mmaps it
+// creates a file and mmaps it
 func (g *Group) LoadIndexFile(fieldName string) (*IndexFile, error) {
 	indexFile, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "indexes", fieldName), os.O_RDWR, 0777) // creates a file at current directory
 	if err != nil {
@@ -100,7 +100,7 @@ func (g *Group) LoadIndexFile(fieldName string) (*IndexFile, error) {
 	}, nil
 }
 
-//method for hashing indexed fields values
+// method for hashing indexed fields values
 func sdbmHash(data []byte) uint64 {
 	var hash uint64
 
@@ -116,8 +116,8 @@ func sdbmHash(data []byte) uint64 {
 	return hash
 }
 
-//reads first 4 digits from a sdbm hash
-//they will indicate main index hash bucket
+// reads first 4 digits from a sdbm hash
+// they will indicate main index hash bucket
 func firstFourDigits(hash uint64) (uint64, error) {
 	buff := new(bytes.Buffer)
 	_ = binary.Write(buff, binary.LittleEndian, hash)
