@@ -2,13 +2,14 @@ package src
 
 import (
 	"bufio"
-	"ergodb/cmd/ergo/config"
 	"fmt"
 	"io"
 	"log"
 	"net"
 	"strconv"
 	"strings"
+
+	"ergodb/cmd/ergo/config"
 )
 
 type ergoAPI interface {
@@ -29,18 +30,13 @@ type API struct {
 	db     *DB
 }
 
-//handles all communication between the 'client' and the app
+// handles all communication between the 'client' and the app
 func (api *API) SessionHandler(con net.Conn) {
 	defer con.Close()
 
 	clientReader := bufio.NewReaderSize(con, 4*1024)
 
 	session := NewSession(api.db)
-
-	if _, err := con.Write([]byte(">>")); err != nil {
-		log.Printf("initial write error")
-		return
-	}
 
 	// these variables are used when the client wants to send moderately big amount of data (4KB - 35MB)
 	// because buffer size for net.Con is set to 4096 bytes it will trim bigger strings
@@ -60,7 +56,8 @@ func (api *API) SessionHandler(con net.Conn) {
 				if len(clientRequest) < 5 {
 					num, err := strconv.Atoi(strings.TrimSpace(clientRequest))
 					if err != nil {
-						err = writeResponse(con, "invalid command")
+						err = writeResponse(con, "{\"ergoError\":\"invalid command\"}")
+
 						if err != nil {
 							log.Printf("writeResponse error: %v\n", err)
 							return
@@ -73,7 +70,8 @@ func (api *API) SessionHandler(con net.Conn) {
 					response, err := session.RequestHandler(clientRequest)
 					if err != nil {
 						log.Printf("RequestHandler error: %v\n", err)
-						response = fmt.Sprintf("%v", err)
+
+						response = fmt.Sprintf("{\"ergoError\":\"%s\"}", err.Error())
 					}
 
 					err = writeResponse(con, response)
@@ -89,7 +87,7 @@ func (api *API) SessionHandler(con net.Conn) {
 					response, err := session.RequestHandler(combinedClientRequest)
 					if err != nil {
 						log.Printf("RequestHandler error: %v\n", err)
-						response = fmt.Sprintf("%v", err)
+						response = fmt.Sprintf("{\"ergoError\":\"%s\"}", err.Error())
 					}
 
 					err = writeResponse(con, response)
@@ -121,17 +119,8 @@ func (api *API) SessionHandler(con net.Conn) {
 	}
 }
 
-//just to make it prettier, after repsponse there are added
-//additional '>>' in the newline
-//added into the app and not the client cause the DB can also
-//be used with tools like netcat, telnet, etc...
 func writeResponse(con net.Conn, response string) error {
-
 	if _, err := con.Write([]byte(fmt.Sprintf("%s\n", response))); err != nil {
-		return err
-	}
-
-	if _, err := con.Write([]byte(">>")); err != nil {
 		return err
 	}
 

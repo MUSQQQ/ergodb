@@ -1,10 +1,11 @@
 package src
 
 import (
-	"ergodb/cmd/ergo/config"
 	"fmt"
 	"log"
 	"net"
+
+	"ergodb/cmd/ergo/config"
 )
 
 type Server struct {
@@ -19,9 +20,9 @@ func NewServer(config *config.Config, api *API) *Server {
 	}
 }
 
-//basic tcp server with no additional config tweaks in socket files
-//that's why the maximum tcp 'packet' size is only 4096 bytes
-//solution can be seen in api.go: now max size is around 35MB
+// basic tcp server with no additional config tweaks in socket files
+// that's why the maximum tcp 'packet' size is only 4096 bytes
+// solution can be seen in api.go: now max size is around 35MB
 func (s *Server) Run() {
 	listener, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%s", s.config.Port))
 	if err != nil {
@@ -29,6 +30,8 @@ func (s *Server) Run() {
 	}
 	defer listener.Close()
 
+	fmt.Println("listening")
+	fmt.Printf("0.0.0.0:%s\n", s.config.Port)
 	for {
 		con, err := listener.Accept()
 		if err != nil {

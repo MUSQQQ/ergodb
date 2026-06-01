@@ -65,6 +65,15 @@ var commandMap = map[string]map[string][]interface{}{
 	},
 }
 
+func buildStandardResponse(data map[string]any) (string, error) {
+	resp, err := json.Marshal(data)
+	if err != nil {
+		return "", err
+	}
+
+	return string(resp), nil
+}
+
 func NewSession(mainDB *DB) *Session {
 	return &Session{
 		MainDB:  mainDB,
@@ -96,15 +105,15 @@ func (s *Session) RequestHandler(clientRequest string) (string, error) {
 
 		response, err := s.CheckPermissionLevel(commandSetup[0].(int), commandData, commandSetup[1].(func(s *Session, data CommandData) (string, error)))
 		if err != nil {
-			return "failed to process request", err
+			return "", err
 		}
 		return response, nil
 	}
-	return "command not recognized", nil
+	return "", errors.New("command not recognized")
 }
 
-//login method, locks the specific user that's been read from the config file
-//so no other client can login as it
+// login method, locks the specific user that's been read from the config file
+// so no other client can login as it
 func (s *Session) Login(data CommandData) (string, error) {
 	if s.User.Login != GuestUserLogin {
 		return "", errors.New("you are already logged in")
@@ -137,11 +146,13 @@ func (s *Session) Login(data CommandData) (string, error) {
 	userFromConfig.LoggedIn = true
 	userFromConfig.Unlock()
 
-	return "logged in", nil
+	return buildStandardResponse(map[string]any{
+		"msg": "logged in",
+	})
 }
 
-//method only for 'admin' level users
-//reads whole config again, adds newly created user and saves it
+// method only for 'admin' level users
+// reads whole config again, adds newly created user and saves it
 func (s *Session) CreateUser(data CommandData) (string, error) {
 	userData := &User{}
 	err := json.Unmarshal([]byte(data.JsonData), userData)
@@ -160,8 +171,8 @@ func (s *Session) CreateUser(data CommandData) (string, error) {
 	return "user created", nil
 }
 
-//deletes user from config file and from config struct
-//only for 'admin' level users
+// deletes user from config file and from config struct
+// only for 'admin' level users
 func (s *Session) DeleteUser(data CommandData) (string, error) {
 	userData := &User{}
 	err := json.Unmarshal([]byte(data.JsonData), userData)
@@ -176,26 +187,23 @@ func (s *Session) DeleteUser(data CommandData) (string, error) {
 		return "", err
 	}
 
-	return "user deleted", nil
+	return buildStandardResponse(map[string]any{
+		"msg": "user deleted",
+	})
 }
 
-//returns all users together with their permission levels
-//also only available for 'admin' level users
+// returns all users together with their permission levels
+// also only available for 'admin' level users
 func (s *Session) GetUsers(data CommandData) (string, error) {
 	users, err := json.Marshal(s.MainDB.Config.Users)
 	if err != nil {
 		return "", err
 	}
-	var result bytes.Buffer
-	err = json.Indent(&result, users, "", "\t")
-	if err != nil {
-		return "", err
-	}
-	return result.String(), nil
+	return string(users), nil
 }
 
-//in case the 'client' ended connection we want to make sure
-//to release user object that's been so far occupied
+// in case the 'client' ended connection we want to make sure
+// to release user object that's been so far occupied
 func (s *Session) EndConnection() error {
 	s.User.Lock()
 	s.User.LoggedIn = false
@@ -203,7 +211,7 @@ func (s *Session) EndConnection() error {
 	return nil
 }
 
-//creates group and all main files, together with indexes directory
+// creates group and all main files, together with indexes directory
 func (s *Session) CreateGroup(data CommandData) (string, error) {
 	groupData := &Group{}
 
@@ -218,27 +226,24 @@ func (s *Session) CreateGroup(data CommandData) (string, error) {
 		return "", err
 	}
 	s.MainDB.Groups[groupData.Name] = groupData
-	return "group created", nil
+	return buildStandardResponse(map[string]any{
+		"msg": "group created",
+	})
 
 }
 
-//returns all groups, their schemas and indexes
+// returns all groups, their schemas and indexes
 func (s *Session) GetGroups(data CommandData) (string, error) {
 	groups, err := json.Marshal(s.MainDB.Groups)
 	if err != nil {
 		return "", err
 	}
 
-	var result bytes.Buffer
-	err = json.Indent(&result, groups, "", "\t")
-	if err != nil {
-		return "", err
-	}
-	return result.String(), nil
+	return string(groups), nil
 }
 
-//allows to insert single entry
-//json data should look like this: {"group":"group_name","entry":{"field1":"value_of_field1","field2":...}}
+// allows to insert single entry
+// json data should look like this: {"group":"group_name","entry":{"field1":"value_of_field1","field2":...}}
 func (s *Session) InsertEntry(data CommandData) (string, error) {
 	entry := make(map[string]interface{})
 	err := json.Unmarshal([]byte(data.JsonData), &entry)
@@ -256,7 +261,7 @@ func (s *Session) InsertEntry(data CommandData) (string, error) {
 		return "", err
 	}
 	if _, exists := s.MainDB.Groups[groupStringified]; !exists {
-		return "group does not exist", nil
+		return "", errors.New("group does not exist")
 	}
 
 	if !utils.IsInterfaceString(entry["group"]) || !utils.IsInterfaceMap(entry["entry"]) {
@@ -268,11 +273,14 @@ func (s *Session) InsertEntry(data CommandData) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("entry added, id: %d", id), nil
+	return buildStandardResponse(map[string]any{
+		"msg": "entry added",
+		"id":  id,
+	})
 }
 
-//allows to insert multiple entries at once
-//json data:{"group":"group_name","entries":[{"field1":"value_of_field1","field2":...},{"field1":"value_of_field1","field2":...}...]}
+// allows to insert multiple entries at once
+// json data:{"group":"group_name","entries":[{"field1":"value_of_field1","field2":...},{"field1":"value_of_field1","field2":...}...]}
 func (s *Session) InsertEntries(data CommandData) (string, error) {
 	entry := make(map[string]interface{})
 	err := json.Unmarshal([]byte(data.JsonData), &entry)
@@ -280,10 +288,10 @@ func (s *Session) InsertEntries(data CommandData) (string, error) {
 		return "", err
 	}
 	if _, exists := entry["group"]; !exists {
-		return "group is not specified", nil
+		return "", errors.New("group is not specified")
 	}
 	if _, exists := entry["entries"]; !exists {
-		return "entries are not specified", nil
+		return "", errors.New("entries are not specified")
 	}
 	groupStringified, err := utils.InterfaceToString(entry["group"])
 	if err != nil {
@@ -332,13 +340,17 @@ func (s *Session) InsertEntries(data CommandData) (string, error) {
 	if incorrectData {
 		additionalMessage += ", some entries are invalid"
 	}
-	return fmt.Sprintf("%d entries added%s", entriesInsertedNum, additionalMessage), nil
+	return buildStandardResponse(map[string]any{
+		"msg":               "entries added",
+		"addedEntriesCount": entriesInsertedNum,
+		"additionalInfo":    additionalMessage,
+	})
 }
 
-//returns entries after filtering chosen fields by given values
-//json data: {"group":"group_name","filters":{"field1":"value1","field2":"value2"...}}
-//for other comparators filters should look like that:
-//{"field1":{"value":["some_value"],"sign":[">="]},"field2":{"value":["some_other_value"],"sign":["%=%"]}...}
+// returns entries after filtering chosen fields by given values
+// json data: {"group":"group_name","filters":{"field1":"value1","field2":"value2"...}}
+// for other comparators filters should look like that:
+// {"field1":{"value":["some_value"],"sign":[">="]},"field2":{"value":["some_other_value"],"sign":["%=%"]}...}
 func (s *Session) GetEntries(data CommandData) (string, error) {
 	entry := make(map[string]interface{})
 	err := json.Unmarshal([]byte(data.JsonData), &entry)
@@ -346,7 +358,7 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 		return "", err
 	}
 	if _, exists := entry["group"]; !exists {
-		return "group is not specified", nil
+		return "", errors.New("group is not specified")
 	}
 	if !utils.IsInterfaceString(entry["group"]) {
 		return "", errors.New("incorrect params")
@@ -378,16 +390,12 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 		return "", err
 	}
 	for i := 0; i < len(entryByteArray); i++ {
-		err = json.Indent(&result, entryByteArray[i], "", "\t")
+		_, err = result.Write(entryByteArray[i])
 		if err != nil {
 			return "", err
 		}
 		if i != len(entryByteArray)-1 {
 			err = result.WriteByte(byte(','))
-			if err != nil {
-				return "", err
-			}
-			err = result.WriteByte(byte('\n'))
 			if err != nil {
 				return "", err
 			}
@@ -401,7 +409,7 @@ func (s *Session) GetEntries(data CommandData) (string, error) {
 	return result.String(), nil
 }
 
-//creates index for a given group on a given field
+// creates index for a given group on a given field
 func (s *Session) CreateIndex(data CommandData) (string, error) {
 	command := make(map[string]string)
 	err := json.Unmarshal([]byte(data.JsonData), &command)
@@ -409,10 +417,10 @@ func (s *Session) CreateIndex(data CommandData) (string, error) {
 		return "", err
 	}
 	if _, exists := command["group"]; !exists {
-		return "group is not specified", nil
+		return "", errors.New("group is not specified")
 	}
 	if _, exists := command["field"]; !exists {
-		return "field is not specified", nil
+		return "", errors.New("field is not specified")
 	}
 	groupStringified, err := utils.InterfaceToString(command["group"])
 	if err != nil {
@@ -434,10 +442,12 @@ func (s *Session) CreateIndex(data CommandData) (string, error) {
 	}
 
 	fmt.Printf("index created, milliseconds elapsed: %d\n", time.Now().UnixMilli()-timeNow)
-	return "index created", nil
+	return buildStandardResponse(map[string]any{
+		"msg": "index created",
+	})
 }
 
-//deletes index from indexes directory and from group struct
+// deletes index from indexes directory and from group struct
 func (s *Session) DeleteIndex(data CommandData) (string, error) {
 	command := make(map[string]string)
 	err := json.Unmarshal([]byte(data.JsonData), &command)
@@ -445,10 +455,10 @@ func (s *Session) DeleteIndex(data CommandData) (string, error) {
 		return "", err
 	}
 	if _, exists := command["group"]; !exists {
-		return "group is not specified", nil
+		return "", errors.New("group is not specified")
 	}
 	if _, exists := command["field"]; !exists {
-		return "field is not specified", nil
+		return "", errors.New("field is not specified")
 	}
 	groupStringified, err := utils.InterfaceToString(command["group"])
 	if err != nil {
@@ -464,7 +474,9 @@ func (s *Session) DeleteIndex(data CommandData) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "index deleted", nil
+	return buildStandardResponse(map[string]any{
+		"msg": "index deleted",
+	})
 }
 
 func (s *Session) DeleteEntries(data CommandData) (string, error) {
@@ -474,10 +486,10 @@ func (s *Session) DeleteEntries(data CommandData) (string, error) {
 		return "", err
 	}
 	if _, exists := entry["group"]; !exists {
-		return "group is not specified", nil
+		return "", errors.New("group is not specified")
 	}
 	if _, exists := entry["filters"]; !exists {
-		return "filters not specified", nil
+		return "", errors.New("filters not specified")
 	}
 
 	groupStringified, err := utils.InterfaceToString(entry["group"])
@@ -493,7 +505,10 @@ func (s *Session) DeleteEntries(data CommandData) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%d entries deleted", num), err
+	return buildStandardResponse(map[string]any{
+		"msg":                 "entries deleted",
+		"entriesDeletedCount": num,
+	})
 
 }
 
@@ -504,13 +519,13 @@ func (s *Session) UpdateEntry(data CommandData) (string, error) {
 		return "", err
 	}
 	if _, exists := entry["group"]; !exists {
-		return "group is not specified", nil
+		return "", errors.New("group is not specified")
 	}
 	if _, exists := entry["entry"]; !exists {
-		return "new entry not specified", nil
+		return "", errors.New("new entry not specified")
 	}
 	if _, exists := entry["id"]; !exists {
-		return "id not specified", nil
+		return "", errors.New("id not specified")
 	}
 
 	groupStringified, err := utils.InterfaceToString(entry["group"])
@@ -526,11 +541,13 @@ func (s *Session) UpdateEntry(data CommandData) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "entry updated", err
+	return buildStandardResponse(map[string]any{
+		"msg": "entry updated",
+	})
 
 }
 
-//returns all groups, their schemas and indexes
+// returns all groups, their schemas and indexes
 func (s *Session) GetGroup(data CommandData) (string, error) {
 	name := make(map[string]interface{})
 	err := json.Unmarshal([]byte(data.JsonData), &name)
@@ -538,7 +555,7 @@ func (s *Session) GetGroup(data CommandData) (string, error) {
 		return "", err
 	}
 	if _, exists := name["name"]; !exists {
-		return "group name is not specified", nil
+		return "", errors.New("group name is not specified")
 	}
 
 	nameStringigified, err := utils.InterfaceToString(name["name"])
@@ -551,15 +568,10 @@ func (s *Session) GetGroup(data CommandData) (string, error) {
 			return "", err
 		}
 
-		var result bytes.Buffer
-		err = json.Indent(&result, groupBytes, "", "\t")
-		if err != nil {
-			return "", err
-		}
-		return result.String(), nil
+		return string(groupBytes), nil
 	}
 
-	return "group not found", nil
+	return "", errors.New("group not found")
 }
 
 func (s *Session) DeleteGroup(data CommandData) (string, error) {
@@ -569,7 +581,7 @@ func (s *Session) DeleteGroup(data CommandData) (string, error) {
 		return "", err
 	}
 	if _, exists := name["name"]; !exists {
-		return "group name is not specified", nil
+		return "", errors.New("group name not specified")
 	}
 
 	nameStringigified, err := utils.InterfaceToString(name["name"])
@@ -585,10 +597,12 @@ func (s *Session) DeleteGroup(data CommandData) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return "group deleted", nil
+		return buildStandardResponse(map[string]any{
+			"msg": "group deleted",
+		})
 	}
 
-	return "group not found", nil
+	return "", errors.New("group not found")
 }
 
 func (s *Session) GetEntry(data CommandData) (string, error) {
@@ -598,10 +612,10 @@ func (s *Session) GetEntry(data CommandData) (string, error) {
 		return "", err
 	}
 	if _, exists := entry["group"]; !exists {
-		return "group is not specified", nil
+		return "", errors.New("group not specified")
 	}
 	if _, exists := entry["id"]; !exists {
-		return "id is not specified", nil
+		return "", errors.New("id is not specified")
 	}
 
 	if !utils.IsInterfaceString(entry["group"]) || !utils.IsInterfaceFloat(entry["id"]) {
@@ -614,18 +628,7 @@ func (s *Session) GetEntry(data CommandData) (string, error) {
 		return "", err
 	}
 
-	var result bytes.Buffer
-	if err != nil {
-		return "", err
-	}
-	if len(entryByteArray) > 0 {
-		err = json.Indent(&result, entryByteArray, "", "\t")
-		if err != nil {
-			return "", err
-		}
-	}
-
-	return result.String(), nil
+	return string(entryByteArray), nil
 }
 
 func (s *Session) CreateBackup(data CommandData) (string, error) {
@@ -639,7 +642,9 @@ func (s *Session) CreateBackup(data CommandData) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return "backups for all groups created", err
+		return buildStandardResponse(map[string]any{
+			"msg": "backups for all group screated",
+		})
 	}
 	groupName, err := utils.InterfaceToString(entry["group"])
 	if err != nil {
@@ -649,9 +654,13 @@ func (s *Session) CreateBackup(data CommandData) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return msg, nil
+	return buildStandardResponse(map[string]any{
+		"msg": msg,
+	})
 }
 
 func (s *Session) Hello(data CommandData) (string, error) {
-	return "Hello! ErgoDB is up and running.", nil
+	return buildStandardResponse(map[string]any{
+		"msg": "Hello! ErgoDB is up and running.",
+	})
 }

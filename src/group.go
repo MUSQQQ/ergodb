@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
-	"ergodb/utils"
+
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"ergodb/utils"
 
 	"github.com/go-mmap/mmap"
 )
@@ -52,7 +54,7 @@ type GroupInterface interface {
 	LoadIndexFile(fieldName string) (*IndexFile, error)
 }
 
-//main struct representing single group in db
+// main struct representing single group in db
 type Group struct {
 	Name          string                 `json:"name"`
 	DB            *DB                    `json:"-"`
@@ -73,7 +75,7 @@ type EntriesBoundsMMap struct {
 	EntriesCount int64
 }
 
-//creates group and all neccessary basic files
+// creates group and all neccessary basic files
 func (db *DB) CreateGroup(group *Group) error {
 	if group.Name == "" {
 		return errors.New("invalid group name")
@@ -168,7 +170,7 @@ func (db *DB) CreateGroup(group *Group) error {
 
 }
 
-//inserts info about entry to entries_bounds file
+// inserts info about entry to entries_bounds file
 func (e *EntriesBoundsMMap) InsertEntry(end int64) error {
 	//save new entry and new end_byte_number
 	buff := new(bytes.Buffer)
@@ -199,7 +201,7 @@ func (e *EntriesBoundsMMap) InsertEntry(end int64) error {
 	return err
 }
 
-//inserts entry to main data file and corresponding data to other files
+// inserts entry to main data file and corresponding data to other files
 func (g *Group) InsertEntry(entry map[string]interface{}) (int64, error) {
 	//checks last used space in main data file
 	lastUsedByte := g.EntriesBounds.LastUsedByte()
@@ -301,7 +303,7 @@ func (g *Group) InsertEntry(entry map[string]interface{}) (int64, error) {
 	return g.EntriesBounds.EntriesCount, nil
 }
 
-//reads last used byte number from the main data file (entries)
+// reads last used byte number from the main data file (entries)
 func (e *EntriesBoundsMMap) LastUsedByte() int64 {
 	lastEntryStart := e.EntriesCount * 8
 	if lastEntryStart < 0 {
@@ -319,10 +321,10 @@ func (e *EntriesBoundsMMap) LastUsedByte() int64 {
 	return int64(lastUsedByte)
 }
 
-//updates indexes with entries ID
-//if value already been present in other entries, then the ID
-//is jsut added at the end of the index file
-//otherwise, a new index file is created
+// updates indexes with entries ID
+// if value already been present in other entries, then the ID
+// is jsut added at the end of the index file
+// otherwise, a new index file is created
 func (g *Group) UpdateIndexes(entry map[string]interface{}, id int64) error {
 	for k, v := range entry {
 		for _, indexFile := range g.Indexes {
@@ -341,7 +343,7 @@ func (g *Group) UpdateIndexes(entry map[string]interface{}, id int64) error {
 	return nil
 }
 
-//method used while creating a new index
+// method used while creating a new index
 func (g *Group) UpdateIndex(key, value string, id int64) error {
 	value = strings.ToLower(value)
 	value = strings.Replace(value, " ", "_", -1)
@@ -358,8 +360,8 @@ func (g *Group) UpdateIndex(key, value string, id int64) error {
 	return nil
 }
 
-//loads data about a group: name, schema, indexes array, number of entries
-//opens mmaps for entries and entries_bounds files
+// loads data about a group: name, schema, indexes array, number of entries
+// opens mmaps for entries and entries_bounds files
 func (g *Group) LoadGroup() error {
 	//reading main data file
 	entriesMap, err := mmap.OpenFile(filepath.Join(g.DB.Path, g.Name, "entries"), mmap.Read|mmap.Write)
@@ -423,7 +425,7 @@ func (g *Group) LoadGroup() error {
 	return nil
 }
 
-//reads all entries based on given filters
+// reads all entries based on given filters
 func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 	finalIndexedList := make([]int64, 0)
 	indexUsed := false
@@ -491,7 +493,7 @@ func (g *Group) ReadEntries(filters map[string]interface{}) ([][]byte, error) {
 	return entries, nil
 }
 
-//method for iterating over indexes array
+// method for iterating over indexes array
 func (g *Group) doesIndexExist(key string) bool {
 	for _, indexFile := range g.Indexes {
 		if key == indexFile.Name {
@@ -501,8 +503,8 @@ func (g *Group) doesIndexExist(key string) bool {
 	return false
 }
 
-//Reads entries bounds from entries_bounds file
-//reads current entries end byte and previous entries end byte
+// Reads entries bounds from entries_bounds file
+// reads current entries end byte and previous entries end byte
 func (e *EntriesBoundsMMap) GetEntry(index int64) (int64, int64, error) {
 	start := make([]byte, 8)
 	end := make([]byte, 8)
@@ -526,8 +528,8 @@ func (e *EntriesBoundsMMap) GetEntry(index int64) (int64, int64, error) {
 	return int64(startInt), int64(endInt), nil
 }
 
-//reads entry json entry from main data file based on it's
-//start and end bytes (bounds)
+// reads entry json entry from main data file based on it's
+// start and end bytes (bounds)
 func (g *Group) GetEntry(start, end int64) ([]byte, error) {
 	entryByteArray := make([]byte, 0)
 	leftBrackets := 0
@@ -551,8 +553,8 @@ func (g *Group) GetEntry(start, end int64) ([]byte, error) {
 	return nil, errors.New("corrupted entry")
 }
 
-//creates text file with json object that has all top level fields
-//from the first entry to the group and fills them with nulls
+// creates text file with json object that has all top level fields
+// from the first entry to the group and fills them with nulls
 func (g *Group) createSchema(entry map[string]interface{}) error {
 	schemaEntry := make(map[string]interface{}, 0)
 	for k, v := range entry {
@@ -576,8 +578,8 @@ func (g *Group) createSchema(entry map[string]interface{}) error {
 	return nil
 }
 
-//checks if entry has all fields from schema present
-//they can be null but the have to be explicitly defined
+// checks if entry has all fields from schema present
+// they can be null but the have to be explicitly defined
 func (g *Group) checkSchemaCorrectness(entry map[string]interface{}) bool {
 	for entryKey, entryValue := range entry {
 		schemaValue, exists := g.Schema[entryKey]
@@ -595,8 +597,8 @@ func (g *Group) checkSchemaCorrectness(entry map[string]interface{}) bool {
 	return true
 }
 
-//in case the new entry has some new fields that werent so far present in the schema
-//this func adds them so that indexes will be possible to create on them
+// in case the new entry has some new fields that werent so far present in the schema
+// this func adds them so that indexes will be possible to create on them
 func (g *Group) addFieldToSchema(k string, v interface{}) error {
 	g.Schema[k] = utils.InterfaceToSchema(v)
 	f, err := os.OpenFile(filepath.Join(g.DB.Path, g.Name, "schema"), os.O_WRONLY, 0777)
@@ -618,8 +620,8 @@ func (g *Group) addFieldToSchema(k string, v interface{}) error {
 	return nil
 }
 
-//reads from main data file and filters entries if any filters have been passed
-//doesnt use indexes
+// reads from main data file and filters entries if any filters have been passed
+// doesnt use indexes
 func (g *Group) ReadAll(filters map[string]interface{}) ([][]byte, error) {
 	resultEntries := make([][]byte, 0)
 	for i := 1; i <= int(g.EntriesBounds.EntriesCount); i++ {
@@ -652,8 +654,8 @@ func (g *Group) ReadAll(filters map[string]interface{}) ([][]byte, error) {
 	return resultEntries, nil
 }
 
-//creates new index directory, reads all entries one by one
-//and creates corresponding index value files
+// creates new index directory, reads all entries one by one
+// and creates corresponding index value files
 func (g *Group) CreateIndex(indexField string) error {
 	for _, indexFile := range g.Indexes {
 		if indexFile.Name == indexField {
@@ -737,7 +739,7 @@ func (g *Group) CreateIndex(indexField string) error {
 	return nil
 }
 
-//removes index field directory and removes index field name from indexes array
+// removes index field directory and removes index field name from indexes array
 func (g *Group) DeleteIndex(indexField string) error {
 	delete(g.Indexes, indexField)
 	err := os.Remove(filepath.Join(g.DB.Path, g.Name, "indexes", indexField))
@@ -747,9 +749,9 @@ func (g *Group) DeleteIndex(indexField string) error {
 	return nil
 }
 
-//if an entry is goin to be deleted, it's space in entries file will be filled with empty bytes
-//except the first byte of an entry which will be holding a sign of an empty entry
-//after that, the entry info is going to be removed from index files
+// if an entry is goin to be deleted, it's space in entries file will be filled with empty bytes
+// except the first byte of an entry which will be holding a sign of an empty entry
+// after that, the entry info is going to be removed from index files
 func (g *Group) DeleteEntries(filters map[string]interface{}) (int, error) {
 	entriesDeletedNum := 0
 
@@ -798,8 +800,8 @@ func (g *Group) DeleteEntries(filters map[string]interface{}) (int, error) {
 	return entriesDeletedNum, nil
 }
 
-//method for updating an entry. If the size of the chosen entry is smaller then the size of an udpated entry
-//then the original one is deleted and the updated version is inserted at the end
+// method for updating an entry. If the size of the chosen entry is smaller then the size of an udpated entry
+// then the original one is deleted and the updated version is inserted at the end
 func (g *Group) UpdateEntry(id int64, updatedEntry map[string]interface{}) error {
 	id--
 	if id < 0 || id > g.EntriesBounds.EntriesCount {
